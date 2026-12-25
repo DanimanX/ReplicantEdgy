@@ -22,36 +22,36 @@ namespace ReplicantEdgy
     {
         float osc1FreqNorm = 0.45f;
         int   osc1Shape    = 0;      // 0 triangle, 1 square
-        float osc1Env      = 0.0f;   // -1..1
+        float osc1Env      = 0.0f;   // -1..1 (+/-5 octaves)
         float osc1Level    = 0.80f;
 
         float osc2FreqNorm = 0.50f;
-        int   osc2Shape    = 0;      // 0 saw, 1 square
-        float osc2Env      = 0.0f;
+        int   osc2Shape    = 0;      // 0 triangle, 1 square (1:1 Behringer Edge)
+        float osc2Env      = 0.0f;   // -1..1 (+/-5 octaves)
         float osc2Level    = 0.65f;
-        bool  hardSync     = false;
-        float fmAmount     = 0.0f;
+        bool  hardSync     = false;  // VCO 1 -> VCO 2 hard sync
+        float fmAmount     = 0.0f;   // VCO 1 -> VCO 2 FM amount
 
-        float seqPitchMod  = 0.60f;
-        int   seqPitchTarget = 2;    // 0 off, 1 osc2, 2 both
+        float seqPitchMod    = 0.60f;
+        int   seqPitchTarget = 2;    // 0 off, 1 osc2, 2 osc1&2
 
         float egDecay      = 0.30f;  // seconds
 
         int   noiseColour  = 0;      // 0 pink, 1 white
-        float noiseLevel   = 0.0f;
+        float noiseLevel   = 0.0f;   // internal noise, or EXT AUDIO level when patched
 
-        bool  vcfHighpass  = false;
+        bool  vcfHighpass  = false;  // false = 24dB LP, true = 24dB pole-mixed HP
         float cutoffHz     = 700.0f;
         float resonance    = 0.25f;
         float vcfDecay     = 0.40f;
         float vcfEnv       = 0.35f;  // -1..1
-        float noiseVcfMod  = 0.0f;
+        float noiseVcfMod  = 0.0f;   // internal noise -> VCF, or VCF MOD attenuator when patched
 
-        bool  vcaFast      = true;
+        bool  vcaFast      = true;   // true = ~1ms attack, false = ~100ms attack
         float vcaDecay     = 0.35f;
         float volumeGain   = 0.70f;
 
-        float tempo        = 120.0f;
+        float tempo        = 120.0f; // 10 .. 10,000 BPM
         int   clockSource  = 0;
         int   scale        = 1;
     };
@@ -74,8 +74,12 @@ namespace ReplicantEdgy
     };
 
     //==============================================================================
-    /** The complete EDGE voice: two oscillators, noise, ladder filter, three
-        decay envelopes, a patchable modulation matrix and the 8-step sequencer. */
+    /** 1:1 Behringer Edge Semi-Modular Percussion Voice Engine.
+
+        Runs the VCO 1 -> (1-2 FM + Hard Sync) -> VCO 2 -> Transistor Mixer
+        Overdrive -> 24 dB/oct ZDF Transistor Ladder Filter core at 2x internal
+        oversampling with zero heap allocations and lock-free UI telemetry.
+    */
     class SynthEngine
     {
     public:
@@ -102,8 +106,10 @@ namespace ReplicantEdgy
         /** Last output jack value, for the cable activity LEDs. */
         float getJackOutput (Jack jack) const noexcept;
 
-        /** Copies the most recent `count` output samples for the UI scope. */
+        /** Copies the most recent `count` output samples for the UI scope,
+            aligned to a rising zero-crossing for rock-solid CRT stability. */
         static constexpr int scopeSize = 512;
+        static constexpr int scopeCapacity = 1024;
         void copyScope (float* destination, int count) const;
 
         void setHostState (bool hostIsPlaying, double hostBpm) noexcept;
@@ -115,7 +121,10 @@ namespace ReplicantEdgy
     private:
         void processSample (float& left, float& right);
 
+        static constexpr int oversampleFactor = 2;
+
         double sampleRate = 44100.0;
+        double oversampledRate = 88200.0;
         EngineParams params;
 
         OscillatorEdgy osc1, osc2;
@@ -129,12 +138,21 @@ namespace ReplicantEdgy
         PatchInputs patchInputs;
         PatchOutputs patchOutputs;
 
+        // Smooth only front-panel cutoff knob (~1.5 ms) so fast percussive
+        // VCF EG transients and audio-rate noise FM stay razor sharp.
+        float smoothedPanelCutoff = 700.0f;
+        float cutoffSmoothCoeff = 0.015f;
+
+        // Output DC blocker (~7 Hz) removes any asymmetry offset from analog overdrive.
+        float dcX1 = 0.0f;
+        float dcY1 = 0.0f;
+        float dcR = 0.999f;
+
         float triggerPulse = 0.0f;
         float triggerDecay = 0.995f;
         bool lastTriggerInput = false;
 
         float currentVelocity = 0.8f;
-        float lastOsc2 = 0.0f;
         int midiNote = 60;
         bool midiHeld = false;
 
@@ -155,7 +173,7 @@ namespace ReplicantEdgy
         std::atomic<float> telemetryVcaOut { 0.0f };
         std::atomic<float> telemetryPitchOut { 0.0f };
 
-        float scopeBuffer[scopeSize] {};
+        float scopeBuffer[scopeCapacity] {};
         std::atomic<int> scopeWrite { 0 };
     };
 }

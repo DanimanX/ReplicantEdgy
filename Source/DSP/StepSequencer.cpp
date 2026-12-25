@@ -30,22 +30,19 @@ namespace ReplicantEdgy
         lastAdvClock = false;
         pendingTrigger.store (false);
         pendingAdvance.store (false);
-        samplesPerStep = sampleRate * 60.0 / juce::jmax (20.0f, tempoBpm.load())
+        samplesPerStep = sampleRate * 60.0 / juce::jmax ((double) minBpm, (double) tempoBpm.load())
                          * scaleToBeats ((ClockScale) scale.load());
     }
 
     void StepSequencer::setTempo (float bpm) noexcept
     {
-        tempoBpm.store (juce::jlimit (20.0f, 300.0f, bpm));
+        tempoBpm.store (juce::jlimit (minBpm, maxBpm, std::isfinite (bpm) ? bpm : 120.0f));
     }
 
     void StepSequencer::setHostState (bool hostIsPlaying, double hostBpmValue) noexcept
     {
         hostPlaying.store (hostIsPlaying, std::memory_order_relaxed);
 
-        // The standalone wrapper (and some hosts while stopped) return a
-        // position without a BPM. Only latch real timing information; a missing
-        // value must never erase the tempo the host already gave us.
         if (hostBpmValue > 1.0 && std::isfinite (hostBpmValue))
         {
             hostBpm.store (hostBpmValue, std::memory_order_relaxed);
@@ -73,8 +70,6 @@ namespace ReplicantEdgy
         if (! followsHost())
             return playing.load (std::memory_order_relaxed);
 
-        // MIDI mode is driven by the host. Only a plugin that has never seen a
-        // host transport (the standalone app) falls back to its local button.
         return hostPlaying.load (std::memory_order_relaxed)
                || (! hostSeen.load (std::memory_order_relaxed)
                    && playing.load (std::memory_order_relaxed));
@@ -117,7 +112,6 @@ namespace ReplicantEdgy
     {
         Event event;
 
-        // A gate on PLAY/STOP latches the transport, like holding the button.
         const bool gateHigh = playGate > 0.5f;
 
         if (gateHigh != playGateHigh)
@@ -136,7 +130,6 @@ namespace ReplicantEdgy
             event.triggered = true;
         }
 
-        // External clock: rising edge on ADV/CLOCK always steps.
         const bool advHigh = advClock > 0.5f;
         if (advHigh && ! lastAdvClock)
         {
@@ -152,15 +145,10 @@ namespace ReplicantEdgy
         const bool hostEverSeen = hostSeen.load (std::memory_order_relaxed);
         const bool isPlayingNow = playing.load (std::memory_order_relaxed);
 
-        // In MIDI mode the host transport is the master: pressing play in the
-        // DAW starts the sequence, and its absence is not overruled by a stale
-        // local PLAY state. Only a plugin that has never had a host transport
-        // (the standalone wrapper) falls back to the local button.
         const bool runs = followsHost ? (hostRuns || (! hostEverSeen && isPlayingNow))
                                       : isPlayingNow;
         const auto currentScale = (ClockScale) scale.load();
 
-        // Restart from step 0 on every rising edge of the transport.
         if (runs && ! transportWasRunning)
         {
             samplesIntoStep = 0.0;
@@ -176,14 +164,14 @@ namespace ReplicantEdgy
                          ? hostBpm.load (std::memory_order_relaxed)
                          : (double) tempoBpm.load();
 
-        // TEMPO patch point: +/- one octave of speed at full CV.
-        bpm *= std::pow (2.0, (double) juce::jlimit (-1.0f, 1.0f, tempoCv));
+        // TEMPO CV jack: +/-3 octaves of clock rate modulation (Behringer Edge spec).
+        bpm *= std::pow (2.0, (double) juce::jlimit (-1.5f, 1.5f, tempoCv) * 2.0);
+        bpm = juce::jlimit (2.0, 20000.0, bpm);
 
-        samplesPerStep = sampleRate * 60.0 / juce::jmax (10.0, bpm)
-                         * (double) scaleToBeats (currentScale);
+        samplesPerStep = juce::jmax (2.0,
+                                     sampleRate * 60.0 / bpm
+                                     * (double) scaleToBeats (currentScale));
 
-        // The transport fires step 0 as soon as it starts, then every step
-        // boundary lands exactly on the computed sample (6000 at 120 BPM 1/16).
         if (needsInitialTrigger)
         {
             needsInitialTrigger = false;
@@ -192,7 +180,8 @@ namespace ReplicantEdgy
 
         if (samplesIntoStep >= samplesPerStep)
         {
-            samplesIntoStep -= samplesPerStep;
+            // Keep fractional phase remainder without losing sync at audio-rate BPM.
+            samplesIntoStep = std::fmod (samplesIntoStep, samplesPerStep);
             currentStep.store ((currentStep.load() + 1) % numSteps);
             event.advanced = true;
             event.triggered = true;

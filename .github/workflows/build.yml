@@ -149,6 +149,12 @@ jobs:
           else
             git fetch --tags --force
 
+            if git tag --points-at HEAD 'v*' | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "HEAD is already tagged; skipping duplicate branch release."
+              echo "skip=true" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+
             LATEST_TAG=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
             LATEST_TAG=${LATEST_TAG:-v1.0.0}
             echo "Highest existing version tag: ${LATEST_TAG}"
@@ -179,6 +185,7 @@ jobs:
           ls -la release-assets
 
       - name: Create or Update GitHub Release
+        if: steps.versioning.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.versioning.outputs.tag }}
@@ -192,13 +199,14 @@ jobs:
             * **Linux x86_64:** VST3 and Standalone
             * **Windows x64:** VST3 and Standalone
 
-            ### 🔌 Highlights
-            * Two VCOs (triangle/square and saw/square) with hard sync and 1-2 FM.
-            * Four-pole ladder filter switchable LP/HP, noise, three decay envelopes.
-            * 24-point patch bay: drag output-to-input cables, feedback allowed.
-            * 8-step sequencer with pitch + velocity, internal / MIDI / external clock.
-            * 26 factory presets plus user save, delete and `.edgy` import/export.
-            * Three cyberpunk skins: Neon Magenta, Toxic Lime and Chrome Blue.
+            ### 🔌 Highlights (1:1 Behringer Edge Hardware Architecture)
+            * Dual 10-octave Triangle/Square VCOs (2× oversampled) with true VCO 1 → VCO 2 exponential FM, subsample Hard Sync and ±5-octave pitch EG.
+            * Four-pole (-24 dB/oct) ZDF transistor ladder filter: switchable LP & pole-mixed 24 dB HP with self-oscillation and discrete mixer overdrive.
+            * Three analog percussion envelopes with hardware-accurate VCA FAST (~1 ms) / SLOW (~100 ms) attack.
+            * 15×10 semi-modular patch bay with normalled switching jacks (`EXT AUDIO` & `VCF MOD`) and feedback support.
+            * 8-step sequencer (10 – 10,000 BPM audio-rate capable) with pitch + velocity, internal / MIDI host sync / external clock.
+            * 30 factory presets plus user save, delete, `.edgy` import/export and 1-click random mutation.
+            * Three cyberpunk skins (Neon Magenta, Toxic Lime, Chrome Blue) and 50–300% resizable UI.
           draft: false
           prerelease: false
           files: release-assets/*.zip

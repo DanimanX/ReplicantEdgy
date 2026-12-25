@@ -21,7 +21,7 @@ namespace ReplicantEdgy
         inline constexpr float osc1Level     = 0.85f;
 
         inline constexpr float osc2Freq      = 0.50f;
-        inline constexpr int   osc2Shape     = 0;       // saw
+        inline constexpr int   osc2Shape     = 0;       // triangle (1:1 Behringer Edge)
         inline constexpr float osc2Env       = 0.00f;
         inline constexpr float osc2Level     = 0.70f;
         inline constexpr int   hardSync      = 0;

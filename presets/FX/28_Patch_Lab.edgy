@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <PRESET name="Patch Lab" category="FX">
-  <PARAMETERS clock_source="1.0" cutoff="900.0" eg_decay="0.300000011920929"
-              fm_amt="0.25" hard_sync="0.0" noise_colour="0.0" noise_level="0.1500000059604645"
-              noise_vcf_mod="0.0" osc1_env="0.1000000014901161" osc1_freq="0.4000000059604645"
+  <PARAMETERS clock_source="1.0" cutoff="840.0" eg_decay="0.300000011920929"
+              fm_amt="0.3199999928474426" hard_sync="0.0" noise_colour="0.0"
+              noise_level="0.449999988079071" noise_vcf_mod="0.550000011920929"
+              osc1_env="0.1000000014901161" osc1_freq="0.4000000059604645"
               osc1_level="0.8500000238418579" osc1_shape="0.0" osc2_env="0.0"
               osc2_freq="0.5799999833106995" osc2_level="0.699999988079071"
-              osc2_shape="0.0" resonance="0.6200000047683716" scale="1.0" seq_pitch_mod="0.550000011920929"
+              osc2_shape="1.0" resonance="0.6499999761581421" scale="1.0" seq_pitch_mod="0.550000011920929"
               seq_pitch_target="2.0" step1_pitch="0.0" step1_vel="0.8999999761581421"
               step2_pitch="0.2000000029802322" step2_vel="0.550000011920929"
               step3_pitch="0.0" step3_vel="0.800000011920929" step4_pitch="0.4000000059604645"

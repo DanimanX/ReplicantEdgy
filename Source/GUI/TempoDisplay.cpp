@@ -46,7 +46,7 @@ namespace ReplicantEdgy
         editor.setColour (juce::TextEditor::outlineColourId, juce::Colour (0xffff2f3a));
         editor.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (0xffff8a8a));
         editor.setColour (juce::TextEditor::highlightColourId, juce::Colour (0xffff2f3a).withAlpha (0.4f));
-        editor.setInputRestrictions (5, "0123456789.");
+        editor.setInputRestrictions (6, "0123456789.");
         editor.onReturnKey = [this] { commitEdit(); };
         editor.onEscapeKey = [this] { cancelEdit(); };
         editor.onFocusLost = [this] { if (editing) commitEdit(); };
@@ -225,12 +225,13 @@ namespace ReplicantEdgy
 
         // Seven-segment value. While host sync is active this is the DAW tempo.
         const float displayed = shownValue();
-        const bool whole = std::abs (displayed - std::round (displayed)) < 0.01f;
+        const bool whole = displayed >= 1000.0f
+                           || std::abs (displayed - std::round (displayed)) < 0.01f;
         const auto text = whole ? juce::String (juce::roundToInt (displayed))
                                 : juce::String (displayed, 1);
 
         const int numGlyphs = (int) text.length();
-        const float glyphGap = 2.5f;
+        const float glyphGap = numGlyphs >= 5 ? 1.8f : 2.5f;
         const float cellWidth = juce::jmin (20.0f,
                                             (inner.getWidth() - glyphGap * (numGlyphs - 1))
                                                 / juce::jmax (1, numGlyphs));

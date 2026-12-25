@@ -54,7 +54,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReplicantEdgyAudioProcessor:
     addFloat (ParamID::osc1Level, "VCO1 Level", { 0.0f, 1.0f, 0.001f }, Defaults::osc1Level);
 
     addFloat (ParamID::osc2Freq, "VCO2 Frequency", { 0.0f, 1.0f, 0.001f }, Defaults::osc2Freq);
-    addChoice (ParamID::osc2Shape, "VCO2 Shape", { "Saw", "Square" }, Defaults::osc2Shape);
+    addChoice (ParamID::osc2Shape, "VCO2 Shape", { "Triangle", "Square" }, Defaults::osc2Shape);
     addFloat (ParamID::osc2Env, "VCO2 Envelope", { -1.0f, 1.0f, 0.001f }, Defaults::osc2Env);
     addFloat (ParamID::osc2Level, "VCO2 Level", { 0.0f, 1.0f, 0.001f }, Defaults::osc2Level);
     addBool (ParamID::hardSync, "Hard Sync", Defaults::hardSync != 0);
@@ -65,7 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReplicantEdgyAudioProcessor:
                { "OFF", "OSC2", "OSC1+2" }, Defaults::seqPitchTarget);
 
     addFloat (ParamID::egDecay, "VCO EG Decay",
-              { 0.01f, 6.0f, 0.001f, 0.35f }, Defaults::egDecay, "s");
+              { 0.005f, 6.0f, 0.001f, 0.35f }, Defaults::egDecay, "s");
 
     // --- noise --------------------------------------------------------------
     addChoice (ParamID::noiseColour, "Noise Colour", { "Pink", "White" }, Defaults::noiseColour);
@@ -75,17 +75,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReplicantEdgyAudioProcessor:
     addChoice (ParamID::vcfMode, "VCF Mode", { "LP", "HP" }, Defaults::vcfMode);
     addFloat (ParamID::cutoff, "Cutoff", { 20.0f, 20000.0f, 0.1f, 0.28f }, Defaults::cutoff, "Hz");
     addFloat (ParamID::resonance, "Resonance", { 0.0f, 1.0f, 0.001f }, Defaults::resonance);
-    addFloat (ParamID::vcfDecay, "VCF Decay", { 0.01f, 6.0f, 0.001f, 0.35f }, Defaults::vcfDecay, "s");
+    addFloat (ParamID::vcfDecay, "VCF Decay", { 0.01f, 10.0f, 0.001f, 0.32f }, Defaults::vcfDecay, "s");
     addFloat (ParamID::vcfEnv, "VCF Envelope", { -1.0f, 1.0f, 0.001f }, Defaults::vcfEnv);
     addFloat (ParamID::noiseVcfMod, "Noise / VCF Mod", { 0.0f, 1.0f, 0.001f }, Defaults::noiseVcfMod);
 
     // --- VCA ----------------------------------------------------------------
     addChoice (ParamID::vcaMode, "VCA Mode", { "Fast", "Slow" }, Defaults::vcaMode);
-    addFloat (ParamID::vcaDecay, "VCA Decay", { 0.01f, 6.0f, 0.001f, 0.35f }, Defaults::vcaDecay, "s");
+    addFloat (ParamID::vcaDecay, "VCA Decay", { 0.01f, 8.0f, 0.001f, 0.32f }, Defaults::vcaDecay, "s");
     addFloat (ParamID::volume, "Volume", { -60.0f, 6.0f, 0.1f, 2.0f }, Defaults::volume, "dB");
 
     // --- sequencer ----------------------------------------------------------
-    addFloat (ParamID::tempo, "Tempo", { 20.0f, 300.0f, 0.5f }, Defaults::tempo, "BPM");
+    // Hardware Behringer Edge tempo spans 10 .. 10,000 BPM (audio-rate capable).
+    // Logarithmic skew keeps 60..240 BPM comfortable across the lower half.
+    addFloat (ParamID::tempo, "Tempo", { 10.0f, 10000.0f, 0.1f, 0.24f }, Defaults::tempo, "BPM");
     addChoice (ParamID::clockSource, "Clock Source", getClockSourceNames(), Defaults::clockSource);
     addChoice (ParamID::scale, "Clock Scale", getScaleNames(), Defaults::scale);
 
@@ -542,6 +544,9 @@ void ReplicantEdgyAudioProcessor::randomisePatch()
                                                                   / sizeof (inputs[0])))];
         cable.colour = i % 8;
         cables.push_back (cable);
+
+        if (cable.destination == Jack::VcfMod && currentValue (ParamID::noiseVcfMod) < 0.3f)
+            setParameterValueAsGesture (ParamID::noiseVcfMod, 0.45f + random.nextFloat() * 0.4f);
     }
 
     engine.getPatchBay().setCables (cables);

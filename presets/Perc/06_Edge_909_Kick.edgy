@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<PRESET name="Edge 909 Kick" category="Perc">
+  <PARAMETERS clock_source="1.0" cutoff="260.0" eg_decay="0.04500000178813934"
+              fm_amt="0.0" hard_sync="0.0" noise_colour="0.0" noise_level="0.0"
+              noise_vcf_mod="0.0" osc1_env="0.8799999952316284" osc1_freq="0.3100000023841858"
+              osc1_level="1.0" osc1_shape="0.0" osc2_env="0.0" osc2_freq="0.3100000023841858"
+              osc2_level="0.1800000071525574" osc2_shape="0.0" resonance="0.4199999868869781"
+              scale="1.0" seq_pitch_mod="0.550000011920929" seq_pitch_target="0.0"
+              step1_pitch="0.0" step1_vel="1.0" step2_pitch="0.0" step2_vel="0.0"
+              step3_pitch="0.0" step3_vel="0.449999988079071" step4_pitch="0.0"
+              step4_vel="0.0" step5_pitch="0.0" step5_vel="1.0" step6_pitch="0.0"
+              step6_vel="0.0" step7_pitch="0.0" step7_vel="0.6000000238418579"
+              step8_pitch="0.0" step8_vel="0.300000011920929" tempo="134.0"
+              vca_decay="0.2800000011920929" vca_mode="0.0" vcf_decay="0.1099999994039536"
+              vcf_env="0.4799999892711639" vcf_mode="0.0" volume="-4.0"/>
+  <SEQUENCE>
+    <STEP index="0" pitch="0.0" velocity="1.0"/>
+    <STEP index="1" pitch="0.0" velocity="0.0"/>
+    <STEP index="2" pitch="0.0" velocity="0.449999988079071"/>
+    <STEP index="3" pitch="0.0" velocity="0.0"/>
+    <STEP index="4" pitch="0.0" velocity="1.0"/>
+    <STEP index="5" pitch="0.0" velocity="0.0"/>
+    <STEP index="6" pitch="0.0" velocity="0.6000000238418579"/>
+    <STEP index="7" pitch="0.0" velocity="0.300000011920929"/>
+  </SEQUENCE>
+  <PATCH/>
+</PRESET>

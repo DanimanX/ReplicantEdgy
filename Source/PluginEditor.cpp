@@ -4,14 +4,14 @@ using namespace ReplicantEdgy;
 
 namespace
 {
-    // Switch hit zones, matched to the drawn hardware.
-    const juce::Rectangle<float> osc1ShapeSwitch   { 124.0f, 252.0f, 26.0f, 46.0f };
-    const juce::Rectangle<float> seqTargetSwitch   { 305.0f, 250.0f, 34.0f, 46.0f };
-    const juce::Rectangle<float> osc2ShapeSwitch   { 124.0f, 434.0f, 26.0f, 46.0f };
-    const juce::Rectangle<float> hardSyncSwitch    { 256.0f, 446.0f, 50.0f, 24.0f };
-    const juce::Rectangle<float> noiseColourSwitch { 508.0f, 452.0f, 26.0f, 46.0f };
-    const juce::Rectangle<float> vcfModeSwitch     { 516.0f, 444.0f, 46.0f, 24.0f };
-    const juce::Rectangle<float> vcaModeSwitch     { 640.0f, 262.0f, 26.0f, 46.0f };
+    // Switch hit zones, cleanly aligned inside their hardware sections.
+    const juce::Rectangle<float> osc1ShapeSwitch   { 104.0f, 252.0f, 26.0f, 46.0f };
+    const juce::Rectangle<float> seqTargetSwitch   { 280.0f, 250.0f, 34.0f, 46.0f };
+    const juce::Rectangle<float> osc2ShapeSwitch   { 122.0f, 434.0f, 26.0f, 46.0f };
+    const juce::Rectangle<float> hardSyncSwitch    { 258.0f, 446.0f, 48.0f, 24.0f };
+    const juce::Rectangle<float> noiseColourSwitch { 512.0f, 252.0f, 26.0f, 46.0f };
+    const juce::Rectangle<float> vcfModeSwitch     { 496.0f, 446.0f, 44.0f, 24.0f };
+    const juce::Rectangle<float> vcaModeSwitch     { 654.0f, 252.0f, 26.0f, 46.0f };
     const juce::Rectangle<float> clockSwitchZone   { 136.0f, 618.0f, 38.0f, 62.0f };
 
     const juce::Rectangle<float> triggerZone { 288.0f, 620.0f, 64.0f, 46.0f };
@@ -65,23 +65,23 @@ ReplicantEdgyPanel::ReplicantEdgyPanel (ReplicantEdgyAudioProcessor& p)
     setupKnob (osc1SeqMod, ParamID::seqPitchMod, "Sequencer pitch modulation depth");
     setupKnob (osc1Level, ParamID::osc1Level, "VCO 1 level");
 
-    setupKnob (osc2Freq, ParamID::osc2Freq, "VCO 2 frequency");
-    setupKnob (osc2Env, ParamID::osc2Env, "VCO 2 envelope amount", true);
+    setupKnob (osc2Freq, ParamID::osc2Freq, "VCO 2 frequency (10-octave range)");
+    setupKnob (osc2Env, ParamID::osc2Env, "VCO 2 envelope amount (+/-5 octaves)", true);
     setupKnob (osc2Level, ParamID::osc2Level, "VCO 2 level");
-    setupKnob (fmAmount, ParamID::fmAmount, "VCO 2 -> VCO 1 FM amount");
+    setupKnob (fmAmount, ParamID::fmAmount, "VCO 1 -> VCO 2 FM amount");
 
     setupKnob (egDecay, ParamID::egDecay, "VCO envelope decay");
-    setupKnob (noiseLevel, ParamID::noiseLevel, "Noise / external audio level");
+    setupKnob (noiseLevel, ParamID::noiseLevel, "Noise / external audio level (normalled to EXT AUDIO)");
     setupKnob (vcaDecay, ParamID::vcaDecay, "VCA envelope decay");
     setupKnob (volume, ParamID::volume, "Master volume");
 
-    setupKnob (cutoff, ParamID::cutoff, "VCF cutoff");
-    setupKnob (resonance, ParamID::resonance, "VCF resonance");
+    setupKnob (cutoff, ParamID::cutoff, "VCF cutoff (20 Hz - 20 kHz)");
+    setupKnob (resonance, ParamID::resonance, "VCF resonance (self-oscillates past 82%)");
     setupKnob (vcfDecay, ParamID::vcfDecay, "VCF envelope decay");
     setupKnob (vcfEnv, ParamID::vcfEnv, "VCF envelope amount", true);
-    setupKnob (noiseVcfMod, ParamID::noiseVcfMod, "Noise modulation of the VCF");
+    setupKnob (noiseVcfMod, ParamID::noiseVcfMod, "Noise -> VCF FM / VCF MOD attenuator");
 
-    setupKnob (tempoKnob, ParamID::tempo, "Sequencer tempo");
+    setupKnob (tempoKnob, ParamID::tempo, "Sequencer tempo (10 - 10,000 BPM)");
     setupKnob (scaleKnob, ParamID::scale, "Clock scale", false, true);
 
     for (int i = 0; i < StepSequencer::numSteps; ++i)
@@ -199,26 +199,26 @@ void ReplicantEdgyPanel::setupStepKnob (Knob& knob, const juce::String& paramete
 //==============================================================================
 void ReplicantEdgyPanel::applyBounds()
 {
-    osc1Freq.slider.setBounds (36, 244, 60, 60);
-    osc1Env.slider.setBounds (178, 244, 60, 60);
-    osc1SeqMod.slider.setBounds (250, 250, 52, 52);
-    osc1Level.slider.setBounds (348, 244, 52, 52);
+    osc1Freq.slider.setBounds (30, 244, 58, 58);
+    osc1Env.slider.setBounds (148, 244, 58, 58);
+    osc1SeqMod.slider.setBounds (218, 250, 50, 50);
+    osc1Level.slider.setBounds (330, 246, 52, 52);
 
     osc2Freq.slider.setBounds (36, 426, 60, 60);
-    osc2Env.slider.setBounds (178, 426, 60, 60);
-    osc2Level.slider.setBounds (322, 430, 56, 56);
-    fmAmount.slider.setBounds (410, 430, 56, 56);
+    osc2Env.slider.setBounds (176, 426, 60, 60);
+    osc2Level.slider.setBounds (326, 430, 56, 56);
+    fmAmount.slider.setBounds (402, 430, 56, 56);
 
-    egDecay.slider.setBounds (418, 244, 56, 56);
-    noiseLevel.slider.setBounds (540, 244, 56, 56);
-    vcaDecay.slider.setBounds (690, 244, 56, 56);
-    volume.slider.setBounds (780, 244, 56, 56);
+    egDecay.slider.setBounds (419, 244, 56, 56);
+    noiseLevel.slider.setBounds (556, 244, 56, 56);
+    vcaDecay.slider.setBounds (702, 244, 56, 56);
+    volume.slider.setBounds (778, 244, 56, 56);
 
-    cutoff.slider.setBounds (568, 426, 56, 56);
-    resonance.slider.setBounds (636, 426, 56, 56);
-    vcfDecay.slider.setBounds (704, 426, 56, 56);
-    vcfEnv.slider.setBounds (772, 426, 56, 56);
-    noiseVcfMod.slider.setBounds (840, 426, 52, 52);
+    cutoff.slider.setBounds (564, 426, 56, 56);
+    resonance.slider.setBounds (632, 426, 56, 56);
+    vcfDecay.slider.setBounds (700, 426, 56, 56);
+    vcfEnv.slider.setBounds (768, 426, 56, 56);
+    noiseVcfMod.slider.setBounds (836, 428, 52, 52);
 
     tempoKnob.slider.setBounds (42, 608, 72, 72);
     scaleKnob.slider.setBounds (190, 612, 64, 64);
@@ -363,6 +363,21 @@ void ReplicantEdgyPanel::updateTempoDisplaySync()
 }
 
 //==============================================================================
+void ReplicantEdgyPanel::stepLiveVisuals()
+{
+    auto& engine = processor.getEngine();
+    const auto telemetry = engine.getTelemetry();
+
+    engine.copyScope (scopeData, SynthEngine::scopeSize);
+    cablePhase += 0.08f;
+    lastStep = telemetry.step;
+    lastPlaying = telemetry.playing;
+    lastPresetName = processor.getCurrentPresetName();
+    updateTempoDisplaySync();
+    if (tempoDisplay != nullptr)
+        tempoDisplay->refresh();
+}
+
 void ReplicantEdgyPanel::refreshFromProcessor()
 {
     if (auto* themeParameter = processor.apvts.getParameter (ParamID::uiTheme))
@@ -469,8 +484,8 @@ void ReplicantEdgyPanel::drawHeader (juce::Graphics& g)
 
     g.setColour (t.accentAlt.withAlpha (0.75f));
     g.setFont (uiFont (8.0f, juce::Font::bold));
-    g.drawText ("SEMI-MODULAR PERCUSSION SYNTHESIZER  //  NEON PROTOCOL",
-                20, 42, 360, 14, juce::Justification::centredLeft);
+    g.drawText ("1:1 ANALOG PERCUSSION SYNTHESIZER  //  NEON PROTOCOL",
+                20, 42, 420, 14, juce::Justification::centredLeft);
 
     // Preset name window.
     auto nameBox = Layout::presetNameBox();
@@ -499,8 +514,8 @@ void ReplicantEdgyPanel::drawPatchBay (juce::Graphics& g)
 
     g.setColour (t.silkscreenDim);
     g.setFont (uiFont (8.0f, juce::Font::bold));
-    g.drawText ("PATCH BAY  //  24 POINTS  //  DRAG OUT > IN  //  RIGHT-CLICK TO UNPATCH",
-                16, 60, 620, 14, juce::Justification::centredLeft);
+    g.drawText ("PATCH BAY  //  15 x 10 MATRIX  //  DRAG OUT > IN  //  RIGHT-CLICK TO UNPATCH",
+                16, 60, 660, 14, juce::Justification::centredLeft);
 
     g.setColour (t.accentAlt.withAlpha (0.55f));
     g.drawText ("WHITE = INPUT    CYAN = OUTPUT", 900, 60, 360, 14,
@@ -508,9 +523,9 @@ void ReplicantEdgyPanel::drawPatchBay (juce::Graphics& g)
 
     // Recessed patch bay strip.
     g.setColour (juce::Colours::black.withAlpha (0.32f));
-    g.fillRoundedRectangle (16.0f, 74.0f, 1210.0f, 128.0f, 5.0f);
-    g.setColour (t.accent.withAlpha (0.10f));
-    g.drawRoundedRectangle (16.0f, 74.0f, 1210.0f, 128.0f, 5.0f, 1.0f);
+    g.fillRoundedRectangle (16.0f, 74.0f, 1248.0f, 128.0f, 5.0f);
+    g.setColour (t.accent.withAlpha (0.12f));
+    g.drawRoundedRectangle (16.0f, 74.0f, 1248.0f, 128.0f, 5.0f, 1.0f);
 
     for (int i = 0; i < numJacks; ++i)
     {
@@ -552,18 +567,18 @@ void ReplicantEdgyPanel::drawPatchBay (juce::Graphics& g)
         g.fillEllipse (position.x - 1.5f, pipY - 1.5f, 3.0f, 3.0f);
     }
 
-    // PHONES jack.
+    // PHONES / MAIN OUT jack (10th output on the Behringer Edge 15x10 bay).
     const auto phones = Layout::phonesJackPosition();
     EdgyLookAndFeel::drawJack (g, phones, Layout::jackRadius, false, false, 0.0f);
 
-    g.setColour (t.silkscreen.withAlpha (0.75f));
+    g.setColour (t.accentAlt.withAlpha (0.85f));
     g.setFont (uiFont (7.6f, juce::Font::bold));
-    g.drawText ("PHONES", phones.x - 30.0f, phones.y - 32.0f, 60.0f, 12.0f,
+    g.drawText ("PHONES", phones.x - 36.0f, phones.y - 34.0f, 72.0f, 12.0f,
                 juce::Justification::centred);
 
     g.setColour (t.silkscreenDim);
     g.setFont (uiFont (6.5f, juce::Font::plain));
-    g.drawText ("IN / OUT", phones.x - 30.0f, phones.y + 20.0f, 60.0f, 10.0f,
+    g.drawText ("MAIN OUT", phones.x - 36.0f, Layout::jackLabelBottomY - 6.0f, 72.0f, 12.0f,
                 juce::Justification::centred);
 
     juce::ignoreUnused (telemetry);
@@ -751,14 +766,14 @@ void ReplicantEdgyPanel::drawOscillator1 (juce::Graphics& g)
     const auto bounds = Layout::osc1Section();
     drawSectionFrame (g, bounds, "OSCILLATOR (VCO 1)");
 
-    drawLabel (g, 66.0f, 308.0f, "FREQUENCY");
-    drawLabel (g, 208.0f, 308.0f, "ENVELOPE");
-    drawLabel (g, 276.0f, 306.0f, "SEQ PITCH MOD", 7.5f);
-    drawLabel (g, 374.0f, 300.0f, "LEVEL");
+    drawLabel (g, 59.0f, 308.0f, "FREQUENCY");
+    drawLabel (g, 177.0f, 308.0f, "ENVELOPE");
+    drawLabel (g, 243.0f, 308.0f, "SEQ PITCH", 7.2f);
+    drawLabel (g, 356.0f, 306.0f, "LEVEL");
 
     g.setColour (t.silkscreen.withAlpha (0.6f));
     g.setFont (uiFont (7.0f, juce::Font::bold));
-    g.drawText ("SHAPE", 108.0f, 234.0f, 58.0f, 10.0f, juce::Justification::centred);
+    g.drawText ("SHAPE", 88.0f, 227.0f, 58.0f, 10.0f, juce::Justification::centred);
 
     const bool square = processor.apvts.getRawParameterValue (ParamID::osc1Shape)->load() > 0.5f;
     drawSwitch (g, osc1ShapeSwitch, "SQR", "TRI", square);
@@ -775,16 +790,16 @@ void ReplicantEdgyPanel::drawOscillator2 (juce::Graphics& g)
     drawSectionFrame (g, bounds, "OSCILLATOR (VCO 2)");
 
     drawLabel (g, 66.0f, 492.0f, "FREQUENCY");
-    drawLabel (g, 208.0f, 492.0f, "ENVELOPE");
-    drawLabel (g, 350.0f, 492.0f, "LEVEL");
-    drawLabel (g, 438.0f, 492.0f, "1-2 FM AMT", 7.2f);
+    drawLabel (g, 206.0f, 492.0f, "ENVELOPE");
+    drawLabel (g, 354.0f, 492.0f, "LEVEL");
+    drawLabel (g, 430.0f, 492.0f, "1-2 FM AMT", 7.2f);
 
     g.setColour (t.silkscreen.withAlpha (0.6f));
     g.setFont (uiFont (7.0f, juce::Font::bold));
-    g.drawText ("SHAPE", 108.0f, 416.0f, 58.0f, 10.0f, juce::Justification::centred);
+    g.drawText ("SHAPE", 106.0f, 409.0f, 58.0f, 10.0f, juce::Justification::centred);
 
     const bool square = processor.apvts.getRawParameterValue (ParamID::osc2Shape)->load() > 0.5f;
-    drawSwitch (g, osc2ShapeSwitch, "SQR", "SAW", square);
+    drawSwitch (g, osc2ShapeSwitch, "SQR", "TRI", square);
 
     const bool sync = processor.apvts.getRawParameterValue (ParamID::hardSync)->load() > 0.5f;
     drawSwitch (g, hardSyncSwitch, "ON", "OFF", sync, false);
@@ -797,42 +812,46 @@ void ReplicantEdgyPanel::drawOscillator2 (juce::Graphics& g)
 void ReplicantEdgyPanel::drawEnvelopeSection (juce::Graphics& g)
 {
     drawSectionFrame (g, Layout::egSection(), "EG (VCO)");
-    drawLabel (g, 446.0f, 308.0f, "DECAY", 7.2f);
+    drawLabel (g, 447.0f, 308.0f, "DECAY", 7.2f);
 }
 
 void ReplicantEdgyPanel::drawNoiseSection (juce::Graphics& g)
 {
     const auto& t = theme();
-    drawSectionFrame (g, Layout::noiseSection(), "NOISE");
+    drawSectionFrame (g, Layout::noiseSection(), "NOISE / EXT");
 
     g.setColour (t.silkscreen.withAlpha (0.6f));
     g.setFont (uiFont (7.0f, juce::Font::bold));
-    g.drawText ("COLOUR", 484.0f, 432.0f, 74.0f, 10.0f, juce::Justification::centred);
+    g.drawText ("COLOUR", 494.0f, 227.0f, 62.0f, 10.0f, juce::Justification::centred);
 
     const bool white = processor.apvts.getRawParameterValue (ParamID::noiseColour)->load() > 0.5f;
     drawSwitch (g, noiseColourSwitch, "WHT", "PNK", white);
 
-    drawLabel (g, 568.0f, 308.0f, "NOISE", 7.2f);
+    drawLabel (g, 584.0f, 308.0f, "LEVEL", 7.2f);
 }
 
 void ReplicantEdgyPanel::drawFilter (juce::Graphics& g)
 {
     const auto& t = theme();
-    drawSectionFrame (g, Layout::filterSection(), "FILTER (VCF)");
+    drawSectionFrame (g, Layout::filterSection(), "FILTER (24dB LADDER)");
+
+    g.setColour (t.silkscreen.withAlpha (0.6f));
+    g.setFont (uiFont (7.0f, juce::Font::bold));
+    g.drawText ("MODE", 488.0f, 430.0f, 60.0f, 10.0f, juce::Justification::centred);
 
     const bool highpass = processor.apvts.getRawParameterValue (ParamID::vcfMode)->load() > 0.5f;
     drawSwitch (g, vcfModeSwitch, "HP", "LP", highpass, false);
 
-    drawLabel (g, 596.0f, 492.0f, "CUTOFF", 7.2f);
-    drawLabel (g, 664.0f, 492.0f, "RES", 7.2f);
-    drawLabel (g, 732.0f, 492.0f, "DECAY", 7.2f);
-    drawLabel (g, 800.0f, 492.0f, "ENV", 7.2f);
-    drawLabel (g, 866.0f, 492.0f, "N/VCF", 6.8f);
+    drawLabel (g, 592.0f, 492.0f, "CUTOFF", 7.2f);
+    drawLabel (g, 660.0f, 492.0f, "RES", 7.2f);
+    drawLabel (g, 728.0f, 492.0f, "DECAY", 7.2f);
+    drawLabel (g, 796.0f, 492.0f, "ENV", 7.2f);
+    drawLabel (g, 862.0f, 492.0f, "VCF MOD", 6.8f);
 
     g.setColour (t.silkscreenDim);
     g.setFont (uiFont (6.4f, juce::Font::plain));
-    g.drawText ("20Hz", 556.0f, 414.0f, 40.0f, 10.0f, juce::Justification::centredRight);
-    g.drawText ("20kHz", 620.0f, 414.0f, 40.0f, 10.0f, juce::Justification::centredLeft);
+    g.drawText ("20Hz", 552.0f, 414.0f, 40.0f, 10.0f, juce::Justification::centredRight);
+    g.drawText ("20kHz", 616.0f, 414.0f, 40.0f, 10.0f, juce::Justification::centredLeft);
 }
 
 void ReplicantEdgyPanel::drawVca (juce::Graphics& g)
@@ -840,16 +859,20 @@ void ReplicantEdgyPanel::drawVca (juce::Graphics& g)
     const auto& t = theme();
     drawSectionFrame (g, Layout::vcaSection(), "OUTPUT (VCA)");
 
+    g.setColour (t.silkscreen.withAlpha (0.6f));
+    g.setFont (uiFont (7.0f, juce::Font::bold));
+    g.drawText ("ATTACK", 636.0f, 227.0f, 62.0f, 10.0f, juce::Justification::centred);
+
     const bool fast = processor.apvts.getRawParameterValue (ParamID::vcaMode)->load() < 0.5f;
     drawSwitch (g, vcaModeSwitch, "FAST", "SLOW", fast);
 
-    drawLabel (g, 718.0f, 308.0f, "DECAY");
-    drawLabel (g, 808.0f, 308.0f, "VOLUME");
+    drawLabel (g, 730.0f, 308.0f, "DECAY");
+    drawLabel (g, 806.0f, 308.0f, "VOLUME");
 
     const auto telemetry = processor.getEngine().getTelemetry();
     const float level = juce::jlimit (0.0f, 1.0f, telemetry.vcaEnv * 1.4f);
 
-    const juce::Point<float> led (866.0f, 276.0f);
+    const juce::Point<float> led (866.0f, 272.0f);
     const auto rect = juce::Rectangle<float> (12.0f, 12.0f).withCentre (led);
 
     if (level > 0.02f)
@@ -1032,19 +1055,25 @@ void ReplicantEdgyPanel::drawScope (juce::Graphics& g)
     meterRow (meterY + 48.0f, "VCA", telemetry.vca, t.warning);
     meterRow (meterY + 72.0f, "VCF EG", telemetry.vcfEnv, t.accentAlt);
 
-    g.setColour (t.silkscreen.withAlpha (0.75f));
+    const bool hpMode = processor.apvts.getRawParameterValue (ParamID::vcfMode)->load() > 0.5f;
+    const bool vcaFastMode = processor.apvts.getRawParameterValue (ParamID::vcaMode)->load() < 0.5f;
+
+    g.setColour (t.silkscreen.withAlpha (0.78f));
     g.setFont (uiFont (8.0f, juce::Font::bold));
-    g.drawText ("CUTOFF  " + juce::String (telemetry.cutoff, 0) + " Hz",
-                bounds.getX() + 12.0f, bounds.getY() + 286.0f, 200.0f, 12.0f,
+    g.drawText ("CUTOFF  " + juce::String (juce::roundToInt (telemetry.cutoff)) + " Hz   ["
+                + (hpMode ? "HP 24dB" : "LP 24dB") + "]",
+                bounds.getX() + 12.0f, bounds.getY() + 282.0f, 240.0f, 12.0f,
                 juce::Justification::centredLeft);
 
-    g.drawText ("STEP  " + juce::String (telemetry.step + 1) + " / 8",
-                bounds.getX() + 12.0f, bounds.getY() + 302.0f, 200.0f, 12.0f,
+    g.drawText ("STEP  " + juce::String (telemetry.step + 1) + " / 8   [VCA "
+                + (vcaFastMode ? "1ms]" : "100ms]"),
+                bounds.getX() + 12.0f, bounds.getY() + 298.0f, 240.0f, 12.0f,
                 juce::Justification::centredLeft);
 
-    g.setColour (t.accentAlt.withAlpha (0.65f));
-    g.drawText (juce::String (processor.getEngine().getPatchBay().getNumCables()) + " PATCH CABLES",
-                bounds.getX() + 12.0f, bounds.getY() + 318.0f, 220.0f, 12.0f,
+    g.setColour (t.accentAlt.withAlpha (0.72f));
+    g.drawText (juce::String (processor.getEngine().getPatchBay().getNumCables())
+                + " PATCH CABLES  //  2x OS",
+                bounds.getX() + 12.0f, bounds.getY() + 314.0f, 240.0f, 12.0f,
                 juce::Justification::centredLeft);
 
     // EDGE emblem.
@@ -1101,8 +1130,8 @@ void ReplicantEdgyPanel::drawCable (juce::Graphics& g, juce::Point<float> from,
     // Cables hang, but they must not dive into the panel sections: both
     // control points share a clamped rail just under the patch bay.
     const float distance = from.getDistanceFrom (to);
-    const float sag = juce::jmin (30.0f, 10.0f + distance * 0.05f);
-    const float railY = juce::jmin (198.0f, juce::jmax (from.y, to.y) + sag);
+    const float sag = juce::jmin (22.0f, 8.0f + distance * 0.04f);
+    const float railY = juce::jmin (177.0f, juce::jmax (from.y, to.y) + sag);
 
     juce::Path path;
     path.startNewSubPath (from);
@@ -1252,8 +1281,8 @@ bool ReplicantEdgyPanel::hitCable (juce::Point<float> point, int& cableIndex) co
         const auto from = Layout::jackPosition (cables[(size_t) i].source);
         const auto to = Layout::jackPosition (cables[(size_t) i].destination);
         const float distance = from.getDistanceFrom (to);
-        const float sag = juce::jmin (30.0f, 10.0f + distance * 0.05f);
-        const float railY = juce::jmin (198.0f, juce::jmax (from.y, to.y) + sag);
+        const float sag = juce::jmin (22.0f, 8.0f + distance * 0.04f);
+        const float railY = juce::jmin (177.0f, juce::jmax (from.y, to.y) + sag);
 
         juce::Point<float> previous = from;
 

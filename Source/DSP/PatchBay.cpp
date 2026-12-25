@@ -6,7 +6,7 @@ namespace ReplicantEdgy
     {
         const JackInfo jackTable[numJacks] =
         {
-            // inputs ---------------------------------------------------------
+            // inputs (15 white-ringed hardware jacks) ------------------------
             { "OSC1 CV",     true,  JackSignal::Cv    },
             { "OSC2 CV",     true,  JackSignal::Cv    },
             { "OSC DECAY",   true,  JackSignal::Cv    },
@@ -23,7 +23,7 @@ namespace ReplicantEdgy
             { "VCA CV",      true,  JackSignal::Cv    },
             { "VCA DECAY",   true,  JackSignal::Cv    },
 
-            // outputs --------------------------------------------------------
+            // outputs (9 patchable cyan/black hardware jacks + PHONES) -------
             { "OSC1",        false, JackSignal::Audio },
             { "OSC2",        false, JackSignal::Audio },
             { "OSC EG",      false, JackSignal::Cv    },
@@ -48,13 +48,6 @@ namespace ReplicantEdgy
             return false;
 
         const juce::SpinLock::ScopedLockType scoped (lock);
-
-        if (source == Jack::Vca && destination == Jack::ExtAudio)
-        {
-            // Allowed, but only as a one-sample feedback path; the engine clamps
-            // it. Kept explicit here so the rule is documented rather than
-            // discovered by a screaming audience.
-        }
 
         if ((int) cables.size() >= maxCables)
             return false;
@@ -113,10 +106,7 @@ namespace ReplicantEdgy
 
     void PatchBay::setCables (std::vector<Cable> newCables)
     {
-        {
-            const juce::SpinLock::ScopedLockType scoped (lock);
-            cables.clear();
-        }
+        clear();
 
         for (const auto& cable : newCables)
             connect (cable.source, cable.destination, cable.colour);
@@ -129,9 +119,16 @@ namespace ReplicantEdgy
 
         Snapshot result;
         result.count = juce::jmin ((int) cables.size(), maxCables);
+        result.patchedInputsMask = 0;
 
         for (int i = 0; i < result.count; ++i)
+        {
             result.cables[(size_t) i] = cables[(size_t) i];
+            const int dest = (int) cables[(size_t) i].destination;
+
+            if (dest >= 0 && dest < 32)
+                result.patchedInputsMask |= (1u << (unsigned) dest);
+        }
 
         return result;
     }
@@ -170,42 +167,41 @@ namespace ReplicantEdgy
 
             switch (cable.destination)
             {
-                case Jack::Osc1Cv:    inputs.osc1Cv    += value; break;
-                case Jack::Osc2Cv:    inputs.osc2Cv    += value; break;
-                case Jack::OscDecay:  inputs.oscDecay  += value; break;
-                case Jack::AdvClock:  inputs.advClock  += value; break;
-                case Jack::TriggerIn: inputs.trigger   += value; break;
-                case Jack::VelocityIn: inputs.velocity += value; break;
+                case Jack::Osc1Cv:     inputs.osc1Cv     += value; break;
+                case Jack::Osc2Cv:     inputs.osc2Cv     += value; break;
+                case Jack::OscDecay:   inputs.oscDecay   += value; break;
+                case Jack::AdvClock:   inputs.advClock   += value; break;
+                case Jack::TriggerIn:  inputs.trigger    += value; break;
+                case Jack::VelocityIn: inputs.velocity   += value; break;
                 case Jack::NoiseLevel: inputs.noiseLevel += value; break;
-                case Jack::FmAmount:  inputs.fmAmount  += value; break;
-                case Jack::ExtAudio:  inputs.extAudio  += value; break;
-                case Jack::TempoIn:   inputs.tempo     += value; break;
-                case Jack::PlayStop:  inputs.playStop  += value; break;
-                case Jack::VcfMod:    inputs.vcfMod    += value; break;
-                case Jack::VcfDecay:  inputs.vcfDecay  += value; break;
-                case Jack::VcaCv:     inputs.vcaCv     += value; break;
-                case Jack::VcaDecay:  inputs.vcaDecay  += value; break;
+                case Jack::FmAmount:   inputs.fmAmount   += value; break;
+                case Jack::ExtAudio:   inputs.extAudio   += value; break;
+                case Jack::TempoIn:    inputs.tempo      += value; break;
+                case Jack::PlayStop:   inputs.playStop   += value; break;
+                case Jack::VcfMod:     inputs.vcfMod     += value; break;
+                case Jack::VcfDecay:   inputs.vcfDecay   += value; break;
+                case Jack::VcaCv:      inputs.vcaCv      += value; break;
+                case Jack::VcaDecay:   inputs.vcaDecay   += value; break;
                 default: break;
             }
         }
 
-        // A cable can sum several outputs; clamp so a wild patch stays musical
-        // instead of slamming the oscillators into the rails.
-        inputs.osc1Cv   = juce::jlimit (-2.0f, 2.0f, inputs.osc1Cv);
-        inputs.osc2Cv   = juce::jlimit (-2.0f, 2.0f, inputs.osc2Cv);
-        inputs.oscDecay = juce::jlimit (-1.0f, 1.0f, inputs.oscDecay);
-        inputs.velocity = juce::jlimit (-1.0f, 1.0f, inputs.velocity);
+        // Clamp summed Eurorack CV rails cleanly so extreme patches never NaN.
+        inputs.osc1Cv     = juce::jlimit (-3.0f, 3.0f, inputs.osc1Cv);
+        inputs.osc2Cv     = juce::jlimit (-3.0f, 3.0f, inputs.osc2Cv);
+        inputs.oscDecay   = juce::jlimit (-1.5f, 1.5f, inputs.oscDecay);
+        inputs.velocity   = juce::jlimit (-1.0f, 1.0f, inputs.velocity);
         inputs.noiseLevel = juce::jlimit (-1.0f, 1.0f, inputs.noiseLevel);
-        inputs.fmAmount = juce::jlimit (-1.0f, 1.0f, inputs.fmAmount);
-        inputs.extAudio = juce::jlimit (-4.0f, 4.0f, inputs.extAudio);
-        inputs.tempo    = juce::jlimit (-1.0f, 1.0f, inputs.tempo);
-        inputs.vcfMod   = juce::jlimit (-2.0f, 2.0f, inputs.vcfMod);
-        inputs.vcfDecay = juce::jlimit (-1.0f, 1.0f, inputs.vcfDecay);
-        inputs.vcaCv    = juce::jlimit (-2.0f, 2.0f, inputs.vcaCv);
-        inputs.vcaDecay = juce::jlimit (-1.0f, 1.0f, inputs.vcaDecay);
-        inputs.advClock = juce::jlimit (-1.0f, 1.0f, inputs.advClock);
-        inputs.trigger  = juce::jlimit (-1.0f, 1.0f, inputs.trigger);
-        inputs.playStop = juce::jlimit (-1.0f, 1.0f, inputs.playStop);
+        inputs.fmAmount   = juce::jlimit (-1.5f, 1.5f, inputs.fmAmount);
+        inputs.extAudio   = juce::jlimit (-4.0f, 4.0f, inputs.extAudio);
+        inputs.tempo      = juce::jlimit (-1.5f, 1.5f, inputs.tempo);
+        inputs.vcfMod     = juce::jlimit (-3.0f, 3.0f, inputs.vcfMod);
+        inputs.vcfDecay   = juce::jlimit (-1.5f, 1.5f, inputs.vcfDecay);
+        inputs.vcaCv      = juce::jlimit (-2.0f, 2.0f, inputs.vcaCv);
+        inputs.vcaDecay   = juce::jlimit (-1.5f, 1.5f, inputs.vcaDecay);
+        inputs.advClock   = juce::jlimit (-1.0f, 1.0f, inputs.advClock);
+        inputs.trigger    = juce::jlimit (-1.0f, 1.0f, inputs.trigger);
+        inputs.playStop   = juce::jlimit (-1.0f, 1.0f, inputs.playStop);
 
         return inputs;
     }

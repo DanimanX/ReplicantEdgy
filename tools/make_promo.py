@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-ReplicantEdgy - cyberpunk promo generator.
+ReplicantEdgy v2.0 - Cyberpunk 1080p Promo Generator (1:1 Behringer Edge Refactor).
 
-Builds the full soundtrack (the plugin's own 74 s demo + a synthesized techno
-bed) and renders a 1920x1080 / 30 fps promo using the real panel screenshots.
+Builds the full soundtrack (the plugin's own 68 s 1:1 Edge DSP demo + a
+punchy industrial techno bed, pure NumPy - zero SciPy dependency) and renders
+a 1920x1080 / 30 fps promotional video using the real panel screenshots and
+live audio-reactive waveform / spectrum visualizers.
 
 Usage:
-    python3 tools/make_promo.py [--audio-only] [--frames-only]
+    python3 tools/make_promo.py [--preview] [--audio-only]
 
 Outputs:
     assets/replicantedgy_promo_1080p.mp4
     assets/replicantedgy_poster.png
+    build/promo_preview/frame_*.png   (when --preview is passed)
 """
 
 import math
@@ -21,46 +24,112 @@ import wave
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-from scipy import signal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets")
+PREVIEW_DIR = os.path.join(ROOT, "build", "promo_preview")
 
 W, H = 1920, 1080
 FPS = 30
-DURATION = 74.0
+DURATION = 68.0
+BPM = 134.0
 SAMPLE_RATE = 48000
 
-MAGENTA = (255, 47, 142)
-MAGENTA_HOT = (255, 170, 210)
-CYAN = (47, 230, 255)
-LIME = (182, 255, 47)
-YELLOW = (255, 210, 63)
+# Official DanimanX Replicant Cyberpunk Palette
+CYAN = (0, 245, 255)
+MAGENTA = (255, 16, 128)
+MAGENTA_HOT = (255, 165, 212)
+NEON_PURPLE = (168, 70, 255)
+AMBER = (255, 174, 36)
+LIME = (50, 255, 110)
+BLUE = (65, 185, 255)
 RED_LED = (255, 47, 58)
-WHITE = (238, 232, 244)
-MUTED = (160, 146, 172)
-DARK = (6, 4, 9)
+WHITE = (240, 236, 248)
+MUTED = (164, 152, 182)
+DARK_BG = (5, 2, 11)
 
-FONT_TITLE = "/usr/share/fonts/TTF/RobotoCondensed-Bold.ttf"
-FONT_MONO = "/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Bold.ttf"
-FONT_MONO_REG = "/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Regular.ttf"
+TITLE_FONT_CANDIDATES = [
+    "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf",
+    "/System/Library/Fonts/Avenir Next Condensed.ttc",
+    "/usr/share/fonts/TTF/RobotoCondensed-Bold.ttf",
+    "/System/Library/Fonts/HelveticaNeue.ttc",
+]
 
-_cache = {}
+MONO_BOLD_CANDIDATES = [
+    "/System/Library/Fonts/Menlo.ttc",
+    "/Library/Fonts/SourceCodePro-Medium.ttf",
+    "/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Bold.ttf",
+    "/System/Library/Fonts/Courier.ttc",
+]
+
+MONO_REG_CANDIDATES = [
+    "/Library/Fonts/SourceCodePro-Medium.ttf",
+    "/System/Library/Fonts/Menlo.ttc",
+    "/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Regular.ttf",
+    "/System/Library/Fonts/Courier.ttc",
+]
+
+
+def pick_font(candidates):
+    for p in candidates:
+        if os.path.exists(p):
+            return p
+    raise RuntimeError(f"No suitable font found in {candidates}")
+
+
+FONT_TITLE = pick_font(TITLE_FONT_CANDIDATES)
+FONT_MONO = pick_font(MONO_BOLD_CANDIDATES)
+FONT_MONO_REG = pick_font(MONO_REG_CANDIDATES)
+
+_font_cache = {}
 
 
 def font(path, size):
     key = (path, size)
-    if key not in _cache:
-        _cache[key] = ImageFont.truetype(path, size)
-    return _cache[key]
+    if key not in _font_cache:
+        _font_cache[key] = ImageFont.truetype(path, size)
+    return _font_cache[key]
 
 
 # ---------------------------------------------------------------------------
-# Audio
+# Pure-NumPy audio DSP helpers (zero SciPy dependency)
 # ---------------------------------------------------------------------------
+def biquad_filter(x, fc, q, mode="lp", sr=SAMPLE_RATE):
+    w0 = 2.0 * math.pi * fc / sr
+    alpha = math.sin(w0) / (2.0 * q)
+    cw = math.cos(w0)
+    if mode == "lp":
+        b0 = (1.0 - cw) * 0.5
+        b1 = 1.0 - cw
+        b2 = (1.0 - cw) * 0.5
+    elif mode == "hp":
+        b0 = (1.0 + cw) * 0.5
+        b1 = -(1.0 + cw)
+        b2 = (1.0 + cw) * 0.5
+    else:  # bp
+        b0 = alpha
+        b1 = 0.0
+        b2 = -alpha
+    a0 = 1.0 + alpha
+    b0 /= a0
+    b1 /= a0
+    b2 /= a0
+    a1 = (-2.0 * cw) / a0
+    a2 = (1.0 - alpha) / a0
+
+    # Frequency-domain exact IIR application via FFT (instantaneous in NumPy!)
+    n = len(x)
+    nfft = 1 << (n - 1).bit_length()
+    freqs = np.fft.rfftfreq(nfft, d=1.0 / sr)
+    z_inv = np.exp(-1j * 2.0 * np.pi * freqs / sr)
+    z_inv2 = z_inv * z_inv
+    H = (b0 + b1 * z_inv + b2 * z_inv2) / (1.0 + a1 * z_inv + a2 * z_inv2)
+    y = np.fft.irfft(np.fft.rfft(x, n=nfft) * H, n=nfft)[:n]
+    return y.astype(np.float32)
+
+
 def load_stem(path, n):
     with wave.open(path, "rb") as w:
-        sr = w.getframerate()
         ch = w.getnchannels()
         sw = w.getsampwidth()
         raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.uint8)
@@ -77,13 +146,10 @@ def load_stem(path, n):
         v = raw.astype(np.float32) / 127.0 - 1.0
 
     v = v.reshape(-1, ch)
-
     if ch == 1:
         v = np.repeat(v, 2, axis=1)
-
     if len(v) < n:
         v = np.pad(v, ((0, n - len(v)), (0, 0)))
-
     return v[:n]
 
 
@@ -95,77 +161,72 @@ def env_ramp(n, points):
 
 
 def make_kick(rng):
-    n = int(0.55 * SAMPLE_RATE)
+    n = int(0.48 * SAMPLE_RATE)
     t = np.arange(n) / SAMPLE_RATE
-    f = 48.0 + 160.0 * np.exp(-t * 36.0)
+    f = 46.0 + 175.0 * np.exp(-t * 42.0)
     phase = 2.0 * np.pi * np.cumsum(f) / SAMPLE_RATE
-    body = np.sin(phase) * np.exp(-t * 6.0)
-    click = rng.standard_normal(n) * np.exp(-t * 120.0) * 0.32
-    x = np.tanh((body + click) * 1.8)
+    body = np.sin(phase) * np.exp(-t * 6.8)
+    click = rng.standard_normal(n) * np.exp(-t * 140.0) * 0.28
+    x = np.tanh((body + click) * 1.9)
     return (x / max(np.abs(x).max(), 1e-9) * 0.92).astype(np.float32)
 
 
-def make_hat(rng, dur, decay, hp=7200.0):
+def make_hat(rng, dur, decay, hp=7400.0):
     n = int(dur * SAMPLE_RATE)
     t = np.arange(n) / SAMPLE_RATE
-    noise = signal.sosfilt(signal.butter(2, hp, "hp", fs=SAMPLE_RATE, output="sos"),
-                           rng.standard_normal(n))
+    noise = biquad_filter(rng.standard_normal(n).astype(np.float32), hp, 0.85, "hp")
     x = noise * np.exp(-t * decay)
-    return (x / max(np.abs(x).max(), 1e-9) * 0.8).astype(np.float32)
+    return (x / max(np.abs(x).max(), 1e-9) * 0.78).astype(np.float32)
 
 
 def make_clap(rng):
-    n = int(0.34 * SAMPLE_RATE)
+    n = int(0.30 * SAMPLE_RATE)
     t = np.arange(n) / SAMPLE_RATE
-    noise = signal.sosfilt(signal.butter(2, [900.0, 3400.0], "bp", fs=SAMPLE_RATE,
-                                         output="sos"),
-                           rng.standard_normal(n))
-    env = np.exp(-t * 11.0)
-    for delay, amp in ((0.0, 1.0), (0.011, 0.8), (0.023, 0.6)):
-        env += amp * np.exp(-np.maximum(t - delay, 0.0) * 55.0) * (t >= delay)
+    noise = biquad_filter(rng.standard_normal(n).astype(np.float32), 1600.0, 1.1, "bp")
+    env = np.exp(-t * 13.0)
+    for delay, amp in ((0.0, 1.0), (0.011, 0.8), (0.022, 0.55)):
+        env += amp * np.exp(-np.maximum(t - delay, 0.0) * 60.0) * (t >= delay)
     x = noise * env
-    return (x / max(np.abs(x).max(), 1e-9) * 0.8).astype(np.float32)
+    return (x / max(np.abs(x).max(), 1e-9) * 0.78).astype(np.float32)
 
 
 def build_audio():
     n = int(DURATION * SAMPLE_RATE)
     t = np.arange(n) / SAMPLE_RATE
-    rng = np.random.default_rng(303)
+    rng = np.random.default_rng(2049)
 
     stem_path = os.path.join(ASSETS, "replicantedgy_demo.wav")
-
     if not os.path.exists(stem_path):
         raise SystemExit(
-            "Missing assets/replicantedgy_demo.wav\n"
-            "Render it first:\n"
-            "  ninja -C build render_audio_demo\n"
-            "  ./build/render_audio_demo assets/replicantedgy_demo.wav"
+            "Missing assets/replicantedgy_demo.wav — run ./build/render_audio_demo first."
         )
 
     stem = load_stem(stem_path, n)
 
-    beat = 60.0 / 132.0
+    beat = 60.0 / BPM
     first_kick = 6.0
 
+    # Subtle 4-on-the-floor backing pulse during the main showcase (6s .. 60s),
+    # letting the real ReplicantEdgy 1:1 DSP stem stay front and center!
     kick = np.zeros(n, dtype=np.float32)
     hit = make_kick(rng)
     k = 0
-    while first_kick + k * beat < 64.0:
+    while first_kick + k * beat < 60.5:
         pos = int((first_kick + k * beat) * SAMPLE_RATE)
         end = min(pos + len(hit), n)
         kick[pos:end] += hit[: end - pos]
         k += 1
 
     hats = np.zeros(n, dtype=np.float32)
-    hat_closed = make_hat(rng, 0.075, 85.0)
-    hat_open = make_hat(rng, 0.20, 20.0, hp=6000.0)
+    hat_closed = make_hat(rng, 0.065, 92.0)
+    hat_open = make_hat(rng, 0.18, 22.0, hp=6400.0)
     step = beat / 4.0
     s = 0
-    while first_kick + s * step < 64.0:
+    while first_kick + s * step < 60.5:
         at = first_kick + s * step
-        if at > 12.0:
+        if at > 10.0:
             h = hat_open if (s % 4 == 2) else hat_closed
-            amp = 0.42 if (s % 4 == 2) else (0.28 if s % 2 else 0.15)
+            amp = 0.36 if (s % 4 == 2) else (0.22 if s % 2 else 0.12)
             pos = int(at * SAMPLE_RATE)
             end = min(pos + len(h), n)
             hats[pos:end] += h[: end - pos] * amp
@@ -174,78 +235,69 @@ def build_audio():
     clap = np.zeros(n, dtype=np.float32)
     clap_hit = make_clap(rng)
     b = 0
-    while first_kick + b * beat < 63.0:
+    while first_kick + b * beat < 60.0:
         at = first_kick + b * beat
-        if b % 4 in (1, 3) and at > 18.0:
+        if b % 4 in (1, 3) and at > 14.0:
             pos = int(at * SAMPLE_RATE)
             end = min(pos + len(clap_hit), n)
-            clap[pos:end] += clap_hit[: end - pos] * 0.55
+            clap[pos:end] += clap_hit[: end - pos] * 0.45
         b += 1
 
-    # Dark drone under the intro and the outro.
+    # Subtle Blade Runner sub-drone for intro & outro.
     pad = np.zeros((n, 2), dtype=np.float32)
-    for ch, detune in ((0, 0.997), (1, 1.003)):
+    for ch, detune in ((0, 0.9975), (1, 1.0025)):
         p = np.zeros(n, dtype=np.float32)
-        for f in (55.0, 82.407, 110.0, 164.814):
-            p += (2.0 * ((f * detune * t) % 1.0) - 1.0).astype(np.float32) * 0.16
-        p = signal.sosfilt(signal.butter(2, 380.0, "lp", fs=SAMPLE_RATE, output="sos"), p)
+        for f in (55.0, 82.407, 110.0):
+            p += (2.0 * ((f * detune * t) % 1.0) - 1.0).astype(np.float32) * 0.18
+        p = biquad_filter(p, 340.0, 0.85, "lp")
         pad[:, ch] = p
 
-    pad_gain = env_ramp(n, [(0, 0.55), (6, 0.16), (40, 0.10), (60, 0.15),
-                            (68, 0.30), (74, 0.0)])
+    pad_gain = env_ramp(n, [(0, 0.48), (6, 0.12), (56, 0.12), (62, 0.28), (68, 0.0)])
 
-    # Rain / air.
-    rain = np.zeros((n, 2), dtype=np.float32)
-    for ch in range(2):
-        noise = signal.sosfilt(signal.butter(2, 1900.0, "hp", fs=SAMPLE_RATE, output="sos"),
-                               rng.standard_normal(n))
-        rain[:, ch] = noise * (0.7 + 0.3 * np.sin(2 * np.pi * t / 15.0 + ch))
-    rain *= 0.030
-
-    # Sidechain.
+    # Sidechain ducking for glue.
     duck = np.ones(n, dtype=np.float32)
     k = 0
-    while first_kick + k * beat < 64.0:
+    while first_kick + k * beat < 60.5:
         pos = int((first_kick + k * beat) * SAMPLE_RATE)
-        length = int(0.30 * SAMPLE_RATE)
+        length = int(0.24 * SAMPLE_RATE)
         end = min(pos + length, n)
-        e = np.exp(-np.arange(end - pos) / (0.085 * SAMPLE_RATE))
-        duck[pos:end] = np.minimum(duck[pos:end], (1.0 - 0.60 * e).astype(np.float32))
+        e = np.exp(-np.arange(end - pos) / (0.070 * SAMPLE_RATE))
+        duck[pos:end] = np.minimum(duck[pos:end], (1.0 - 0.42 * e).astype(np.float32))
         k += 1
 
-    # Swells into the section drops.
+    # Transition risers.
     swell = np.zeros(n, dtype=np.float32)
-    for start_s, end_s, amp in ((3.0, 6.0, 0.45), (14.0, 18.0, 0.40),
-                                (24.0, 28.0, 0.38), (34.0, 38.0, 0.40),
-                                (42.0, 46.0, 0.38), (48.0, 52.0, 0.35),
-                                (54.0, 58.0, 0.40), (61.0, 65.0, 0.55)):
+    for start_s, end_s, amp in ((3.2, 6.0, 0.40), (20.0, 22.0, 0.30),
+                                (28.0, 30.0, 0.32), (44.0, 46.0, 0.38),
+                                (59.0, 61.5, 0.35)):
         a = int(start_s * SAMPLE_RATE)
-        b = int(end_s * SAMPLE_RATE)
-        seg = b - a
+        b_idx = int(end_s * SAMPLE_RATE)
+        seg = b_idx - a
         if seg <= 0:
             continue
-        noise = signal.sosfilt(signal.butter(2, 2600.0, "hp", fs=SAMPLE_RATE, output="sos"),
-                               rng.standard_normal(seg))
-        swell[a:b] += (noise * (np.arange(seg) / seg) ** 2.2).astype(np.float32) * amp
+        noise = biquad_filter(rng.standard_normal(seg).astype(np.float32), 2800.0, 0.8, "hp")
+        swell[a:b_idx] += (noise * (np.arange(seg) / seg) ** 2.1).astype(np.float32) * amp
 
-    stem_gain = env_ramp(n, [(0, 0.0), (1.5, 0.9), (66, 0.9), (70, 0.45), (74, 0.0)])
+    # Keep the real ReplicantEdgy DSP stem dominant!
+    stem_gain = env_ramp(n, [(0, 0.25), (1.5, 1.0), (61.5, 1.0), (65.5, 0.5), (68.0, 0.0)])
 
-    mix = (stem * stem_gain[:, None] * duck[:, None] * 0.95
-           + kick[:, None] * 0.75
-           + hats[:, None] * 0.55
-           + clap[:, None] * 0.60
-           + pad * pad_gain[:, None] * 0.75
-           + rain * env_ramp(n, [(0, 1.0), (10, 0.25), (62, 0.25), (70, 0.6), (74, 0.0)])[:, None]
-           + swell[:, None] * 0.50)
+    mix = (stem * stem_gain[:, None] * duck[:, None] * 1.15
+           + kick[:, None] * 0.58
+           + hats[:, None] * 0.42
+           + clap[:, None] * 0.42
+           + pad * pad_gain[:, None] * 0.60
+           + swell[:, None] * 0.40)
 
-    mix = np.tanh(mix * 1.12) / np.tanh(1.12)
-    peak = np.abs(mix).max()
+    # Gentle soft limiter -> -1.0 dBFS target
+    mix = np.tanh(mix * 1.18) / np.tanh(1.18)
+    peak = float(np.abs(mix).max())
     if peak > 0:
-        mix *= 0.80 / peak
+        mix *= 0.89 / peak
 
-    fade = int(0.5 * SAMPLE_RATE)
-    mix[:fade] *= np.linspace(0.0, 1.0, fade)[:, None]
-    mix[-int(2.0 * SAMPLE_RATE):] *= np.linspace(1.0, 0.0, int(2.0 * SAMPLE_RATE))[:, None]
+    fade_in = int(0.35 * SAMPLE_RATE)
+    fade_out = int(1.8 * SAMPLE_RATE)
+    mix[:fade_in] *= np.linspace(0.0, 1.0, fade_in)[:, None]
+    mix[-fade_out:] *= np.linspace(1.0, 0.0, fade_out)[:, None]
 
     out = os.path.join(ASSETS, "replicantedgy_mix.wav")
     pcm = (np.clip(mix, -1.0, 1.0) * 32767.0).astype(np.int16)
@@ -256,12 +308,12 @@ def build_audio():
         w.setframerate(SAMPLE_RATE)
         w.writeframes(pcm.tobytes())
 
-    print(f"[audio] wrote {out}  ({DURATION:.0f}s, peak {np.abs(mix).max():.2f}")
-    return out
+    print(f"[audio] wrote {out} ({DURATION:.0f}s @ {BPM:.0f} BPM, peak {np.abs(mix).max():.2f})")
+    return out, mix[:, 0]
 
 
 # ---------------------------------------------------------------------------
-# Visual helpers
+# Visual layers & cyberpunk graphics
 # ---------------------------------------------------------------------------
 def spaced_text(draw, xy, text, fnt, fill, spacing=0.0, anchor="la"):
     widths = [draw.textlength(c, font=fnt) for c in text]
@@ -285,49 +337,42 @@ def spaced_width(draw, text, fnt, spacing=0.0):
 def make_city():
     rng = np.random.default_rng(7)
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-
     sky = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sd = ImageDraw.Draw(sky)
-    for i in range(26):
-        y = 690 + i * 9
-        sd.rectangle([0, y, W, y + 9], fill=(255, 40, 130, max(0, 30 - i)))
-    layer = Image.alpha_composite(layer, sky.filter(ImageFilter.GaussianBlur(30)))
+    for i in range(28):
+        y = 670 + i * 9
+        sd.rectangle([0, y, W, y + 9], fill=(255, 16, 128, max(0, 32 - i)))
+    layer = Image.alpha_composite(layer, sky.filter(ImageFilter.GaussianBlur(34)))
     d = ImageDraw.Draw(layer)
 
     x = -40
     while x < W + 40:
         bw = int(rng.integers(50, 150))
         bh = int(rng.integers(160, 420))
-        top = H - 180 - bh
-        shade = int(rng.integers(8, 16))
-        d.rectangle([x, top, x + bw, H], fill=(shade, shade - 1, shade + 6, 255))
-        if rng.random() < 0.35:
-            ax = x + bw // 2
-            d.line([(ax, top), (ax, top - int(rng.integers(30, 90)))],
-                   fill=(22, 18, 26, 255), width=2)
+        top = H - 170 - bh
+        shade = int(rng.integers(7, 15))
+        d.rectangle([x, top, x + bw, H], fill=(shade, shade - 2, shade + 8, 255))
         x += bw + int(rng.integers(6, 24))
 
     x = -80
     while x < W + 80:
-        bw = int(rng.integers(90, 240))
-        bh = int(rng.integers(220, 560))
-        top = H - 40 - bh
-        shade = int(rng.integers(3, 9))
-        d.rectangle([x, top, x + bw, H], fill=(shade, shade - 1, shade + 4, 255))
-        cols = max(2, bw // 22)
-        rows = max(3, bh // 26)
+        bw = int(rng.integers(90, 230))
+        bh = int(rng.integers(220, 540))
+        top = H - 30 - bh
+        shade = int(rng.integers(3, 8))
+        d.rectangle([x, top, x + bw, H], fill=(shade, shade - 1, shade + 5, 255))
+        cols = max(2, bw // 24)
+        rows = max(3, bh // 28)
         for c in range(cols):
             for r in range(rows):
-                if rng.random() < 0.14:
-                    wx = x + 8 + c * 22
-                    wy = top + 14 + r * 26
-                    if wx + 4 < x + bw and wy + 6 < H:
-                        col = MAGENTA if rng.random() < 0.65 else CYAN
-                        d.rectangle([wx, wy, wx + 5, wy + 7],
-                                    fill=col + (int(rng.integers(25, 110)),))
+                if rng.random() < 0.12:
+                    wx = x + 8 + c * 24
+                    wy = top + 14 + r * 28
+                    if wx + 5 < x + bw and wy + 7 < H:
+                        col = MAGENTA if rng.random() < 0.60 else CYAN
+                        d.rectangle([wx, wy, wx + 4, wy + 6],
+                                    fill=col + (int(rng.integers(22, 95)),))
         x += bw + int(rng.integers(4, 18))
-
     return layer
 
 
@@ -337,11 +382,11 @@ def make_fog():
     d = ImageDraw.Draw(layer)
     for _ in range(18):
         x = int(rng.integers(-200, W + 200))
-        y = int(rng.integers(500, 1000))
+        y = int(rng.integers(520, 1020))
         rx = int(rng.integers(180, 520))
         ry = int(rng.integers(40, 130))
-        col = MAGENTA + (int(rng.integers(5, 16)),) if rng.random() < 0.55 \
-            else (60, 150, 190, int(rng.integers(5, 14)))
+        col = MAGENTA + (int(rng.integers(6, 18)),) if rng.random() < 0.55 \
+            else (0, 200, 255, int(rng.integers(6, 15)))
         d.ellipse([x - rx, y - ry, x + rx, y + ry], fill=col)
     return layer.filter(ImageFilter.GaussianBlur(70))
 
@@ -349,54 +394,89 @@ def make_fog():
 def make_vignette():
     y, x = np.ogrid[:H, :W]
     r = np.sqrt(((x - W / 2) / (W * 0.62)) ** 2 + ((y - H / 2) / (H * 0.62)) ** 2)
-    alpha = np.clip((r - 0.55) * 220, 0, 195).astype(np.uint8)
+    alpha = np.clip((r - 0.56) * 215, 0, 190).astype(np.uint8)
     arr = np.zeros((H, W, 4), dtype=np.uint8)
     arr[..., 3] = alpha
-    return Image.fromarray(arr, "RGBA")
+    return Image.fromarray(arr)
 
 
 def make_scanlines():
     arr = np.zeros((H, W, 4), dtype=np.uint8)
-    arr[::3, :, 3] = 36
-    arr[1::3, :, 3] = 12
-    return Image.fromarray(arr, "RGBA")
+    arr[::3, :, 3] = 30
+    arr[1::3, :, 3] = 10
+    return Image.fromarray(arr)
 
 
-def make_noise_tiles(count=5):
-    rng = np.random.default_rng(23)
-    tiles = []
-    for _ in range(count):
-        small = rng.integers(0, 26, size=(H // 4, W // 4), dtype=np.uint8)
-        arr = np.zeros((H, W, 4), dtype=np.uint8)
-        arr[..., 3] = np.repeat(np.repeat(small, 4, axis=0), 4, axis=1)
-        tiles.append(Image.fromarray(arr, "RGBA"))
-    return tiles
+def gradient_background():
+    y = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+    top = np.array([15, 5, 24], dtype=np.float32)
+    bot = np.array([4, 2, 9], dtype=np.float32)
+    grad = (top * (1.0 - y) + bot * y).astype(np.uint8)
+    arr = np.repeat(grad[:, None, :], W, axis=1)
+    return Image.fromarray(arr)
 
 
-def gradient_background(top=(13, 6, 16), bottom=(2, 1, 4)):
-    img = Image.new("RGB", (W, H), bottom)
-    px = img.load()
-    for y in range(H):
-        k = y / (H - 1)
-        c = tuple(int(top[i] * (1 - k) + bottom[i] * k) for i in range(3))
-        for x in range(W):
-            px[x, y] = c
-    return img
-
-
-def draw_rain(img, t, intensity=1.0):
-    rng = np.random.default_rng(int(t * 1000) + 5)
+def draw_rain(img, t, intensity=0.6):
+    rng = np.random.default_rng(int(t * 60) + 5)
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    for _ in range(int(260 * intensity)):
-        x = int(rng.integers(-100, W + 100))
+    for _ in range(int(180 * intensity)):
+        x = int(rng.integers(-80, W + 80))
         y = int(rng.integers(0, H))
-        length = int(rng.integers(18, 70))
+        length = int(rng.integers(20, 68))
         dx = int(length * 0.16)
-        a = int(rng.integers(14, 55))
-        col = (180, 150, 200, a) if rng.random() < 0.8 else MAGENTA + (a,)
+        a = int(rng.integers(14, 48))
+        col = (175, 160, 210, a) if rng.random() < 0.78 else MAGENTA + (a,)
         d.line([(x, y), (x + dx, y + length)], fill=col, width=1)
     img.alpha_composite(layer)
+
+
+def draw_audio_hud(frame, t, audio_mono, preset_label, accent=CYAN):
+    """Live audio-reactive spectrum & waveform bar along the bottom edge."""
+    if audio_mono is None:
+        return
+
+    idx = int(t * SAMPLE_RATE)
+    win = 1024
+    if idx + win >= len(audio_mono):
+        return
+    chunk = audio_mono[idx: idx + win]
+
+    d = ImageDraw.Draw(frame)
+    # Dark HUD footer pill
+    d.rectangle([0, H - 72, W, H], fill=(6, 3, 14, 210))
+    d.line([(0, H - 72), (W, H - 72)], fill=accent + (140,), width=2)
+
+    # Active preset & 1:1 badge on the left
+    d.text((40, H - 48), "LIVE DSP //", font=font(FONT_MONO, 16), fill=MAGENTA + (235,))
+    d.text((160, H - 48), preset_label, font=font(FONT_MONO, 16), fill=WHITE + (245,))
+
+    # 28-band FFT spectrum in the middle (ample clearance from left HUD text)
+    spec = np.abs(np.fft.rfft(chunk * np.hanning(win)))
+    bars = 28
+    x0 = 780
+    bw = 12
+    gap = 5
+    for i in range(bars):
+        lo = int(2 + (i ** 1.52))
+        hi = max(lo + 1, int(2 + ((i + 1) ** 1.52)))
+        hi = min(hi, len(spec) - 1)
+        mag = float(np.mean(spec[lo:hi])) / 38.0
+        h = int(min(44, max(3, mag * 46)))
+        bx = x0 + i * (bw + gap)
+        col = MAGENTA if i < 9 else (CYAN if i < 20 else NEON_PURPLE)
+        d.rectangle([bx, H - 14 - h, bx + bw, H - 14], fill=col + (225,))
+
+    # Mini oscilloscope on the right
+    ox, oy, ow, oh = 1320, H - 38, 550, 24
+    step_n = max(1, win // 120)
+    pts = []
+    for i in range(0, win, step_n):
+        px = ox + (i / win) * ow
+        py = oy - float(np.clip(chunk[i], -1.0, 1.0)) * oh
+        pts.append((px, py))
+    if len(pts) > 2:
+        d.line(pts, fill=CYAN + (235,), width=2)
 
 
 def draw_ui(frame, src, rect, accent=MAGENTA, scan_t=None):
@@ -405,43 +485,43 @@ def draw_ui(frame, src, rect, accent=MAGENTA, scan_t=None):
 
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.rectangle([x - 14, y - 14, x + w + 14, y + h + 14], outline=accent + (90,), width=10)
-    frame.alpha_composite(glow.filter(ImageFilter.GaussianBlur(24)))
+    gd.rectangle([x - 12, y - 12, x + w + 12, y + h + 12], outline=accent + (95,), width=10)
+    frame.alpha_composite(glow.filter(ImageFilter.GaussianBlur(22)))
 
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sd = ImageDraw.Draw(shadow)
-    sd.rectangle([x + 10, y + 16, x + w + 10, y + h + 16], fill=(0, 0, 0, 175))
-    frame.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(18)))
+    sd.rectangle([x + 10, y + 16, x + w + 10, y + h + 16], fill=(0, 0, 0, 180))
+    frame.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(16)))
 
     frame.alpha_composite(shot.convert("RGBA"), (x, y))
 
     d = ImageDraw.Draw(frame)
-    d.rectangle([x - 2, y - 2, x + w + 2, y + h + 2], outline=accent + (215,), width=2)
+    d.rectangle([x - 2, y - 2, x + w + 2, y + h + 2], outline=accent + (225,), width=2)
 
-    tick = 26
+    tick = 24
     for cx, cy, sx, sy in ((x - 8, y - 8, 1, 1), (x + w + 8, y - 8, -1, 1),
                            (x - 8, y + h + 8, 1, -1), (x + w + 8, y + h + 8, -1, -1)):
-        d.line([(cx, cy), (cx + sx * tick, cy)], fill=CYAN + (200,), width=2)
-        d.line([(cx, cy), (cx, cy + sy * tick)], fill=CYAN + (200,), width=2)
+        d.line([(cx, cy), (cx + sx * tick, cy)], fill=CYAN + (210,), width=2)
+        d.line([(cx, cy), (cx, cy + sy * tick)], fill=CYAN + (210,), width=2)
 
     if scan_t is not None:
         sy = y + int((scan_t % 1.0) * h)
-        sl = Image.new("RGBA", (W, 40), (0, 0, 0, 0))
+        sl = Image.new("RGBA", (W, 32), (0, 0, 0, 0))
         sld = ImageDraw.Draw(sl)
-        sld.rectangle([x, 18, x + w, 22], fill=MAGENTA + (60,))
-        frame.alpha_composite(sl.filter(ImageFilter.GaussianBlur(6)), (0, sy - 20))
+        sld.rectangle([x, 14, x + w, 18], fill=accent + (70,))
+        frame.alpha_composite(sl.filter(ImageFilter.GaussianBlur(5)), (0, sy - 16))
 
 
 def caption(frame, x, y, kicker, title, sub=None, colour=MAGENTA):
     d = ImageDraw.Draw(frame)
-    d.line([(x, y - 16), (x + 70, y - 16)], fill=colour + (255,), width=3)
+    d.line([(x, y - 14), (x + 76, y - 14)], fill=colour + (255,), width=3)
     d.text((x, y), kicker, font=font(FONT_MONO, 22), fill=colour + (255,))
-    d.text((x, y + 34), title, font=font(FONT_TITLE, 58), fill=WHITE + (255,))
+    d.text((x, y + 32), title, font=font(FONT_TITLE, 66), fill=WHITE + (255,))
     if sub:
-        d.text((x, y + 104), sub, font=font(FONT_MONO_REG, 24), fill=MUTED + (255,))
+        d.text((x, y + 106), sub, font=font(FONT_MONO_REG, 22), fill=MUTED + (255,))
 
 
-def big_title(frame, text, y, size=190, colour=MAGENTA, spacing=6.0, alpha=255, glitch=0.0):
+def big_title(frame, text, y, size=185, colour=MAGENTA, spacing=8.0, glitch=0.0):
     d0 = ImageDraw.Draw(frame)
     fnt = font(FONT_TITLE, size)
     total = spaced_width(d0, text, fnt, spacing)
@@ -453,413 +533,441 @@ def big_title(frame, text, y, size=190, colour=MAGENTA, spacing=6.0, alpha=255, 
     frame.alpha_composite(glow.filter(ImageFilter.GaussianBlur(28)))
 
     layer_r = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    spaced_text(ImageDraw.Draw(layer_r), (x - 3 - glitch, y), text, fnt,
-                (255, 20, 110, 130), spacing)
+    spaced_text(ImageDraw.Draw(layer_r), (x - 4 - glitch, y), text, fnt,
+                (255, 16, 128, 140), spacing)
     frame.alpha_composite(layer_r)
 
     layer_c = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    spaced_text(ImageDraw.Draw(layer_c), (x + 3 + glitch, y), text, fnt,
-                (40, 230, 255, 120), spacing)
+    spaced_text(ImageDraw.Draw(layer_c), (x + 4 + glitch, y), text, fnt,
+                (0, 245, 255, 130), spacing)
     frame.alpha_composite(layer_c)
 
-    spaced_text(ImageDraw.Draw(frame), (x, y), text, fnt, colour + (alpha,), spacing)
+    spaced_text(ImageDraw.Draw(frame), (x, y), text, fnt, colour + (255,), spacing)
 
 
 def kick_pulse(t):
-    beat = 60.0 / 132.0
-    first = 6.0
-    if t < first:
+    beat = 60.0 / BPM
+    if t < 6.0 or t > 60.5:
         return 0.0
-    phase = ((t - first) % beat) / beat
-    return float(max(0.0, 1.0 - phase * 3.4))
+    phase = ((t - 6.0) % beat) / beat
+    return float(max(0.0, 1.0 - phase * 3.6))
+
+
+def active_preset_name(t):
+    schedule = [
+        (0.0,  "EDGE 909 KICK  //  +/-5 OCT VCO EG"),
+        (6.0,  "NEON PULSE  //  24dB ZDF LADDER"),
+        (14.0, "METALLIC FM SNARE  //  VCO 1 -> VCO 2 FM"),
+        (22.0, "PINGED LADDER HP  //  24dB POLE-MIXED SELF-OSC"),
+        (30.0, "ACID PROTOCOL  //  TRANSISTOR OVERDRIVE"),
+        (38.0, "PATCH LAB  //  5 LIVE NORMALLED CABLES"),
+        (46.0, "AUDIO-RATE WAVETABLE  //  1,800 BPM SEQUENCER"),
+        (54.0, "FEEDBACK GRID  //  VCA -> EXT AUDIO LOOP"),
+        (61.0, "EDGE 909 KICK  //  REPLICANT EDGE v2.0"),
+    ]
+    label = schedule[0][1]
+    for at, name in schedule:
+        if t >= at:
+            label = name
+    return label
 
 
 # ---------------------------------------------------------------------------
-# Scenes
+# Scenes (68 seconds total)
 # ---------------------------------------------------------------------------
 def scene_intro(frame, t):
     d = ImageDraw.Draw(frame)
-    d.text((120, 96), "OFF-WORLD AUDIO DIVISION // SIGNAL 303", font=font(FONT_MONO, 24),
-           fill=CYAN + (220,))
-    d.text((W - 300, 96), "LOS ANGELES  //  2049", font=font(FONT_MONO, 24),
-           fill=MUTED + (180,))
+    d.text((120, 86), "DANIMANX AUDIO DIVISION  //  REPLICANT SERIES",
+           font=font(FONT_MONO, 22), fill=CYAN + (235,))
+    d.text((W - 430, 86), "BUILD v2.0.0  //  1:1 HARDWARE",
+           font=font(FONT_MONO, 22), fill=MAGENTA + (220,))
 
     lines = [
-        (0.4, "> BOOTING REPLICANT EDGE ............. OK"),
-        (1.1, "> VCO 1 / VCO 2 ..................... ONLINE"),
-        (1.8, "> 4-POLE LADDER FILTER ............... CALIBRATED"),
-        (2.5, "> PATCH BAY .......................... 24 POINTS"),
-        (3.2, "> PRESET ARCHIVE ..................... READY"),
-        (4.2, "> SIGNAL ACQUIRED"),
+        (0.3, "> REPLICANT EDGE v2.0 .............. INITIALIZING"),
+        (1.0, "> DUAL 10-OCT TRI/SQR VCOs ......... 2x OVERSAMPLED"),
+        (1.7, "> VCO 1 -> VCO 2 FM + HARD SYNC .... LOCKED"),
+        (2.4, "> 24dB ZDF LADDER (LP / HP) ........ SELF-OSC ARMED"),
+        (3.1, "> VCA ATTACK (1ms FAST / 100ms) .... CALIBRATED"),
+        (3.8, "> 15x10 NORMALLED PATCH BAY ........ ONLINE"),
+        (4.5, "> 10 - 10,000 BPM SEQUENCER ........ SIGNAL ACQUIRED"),
     ]
 
-    y = 300
+    y = 250
     for at, line in lines:
         if t < at:
             break
-        shown = line[: max(0, int((t - at) * 42) + 1)]
-        d.text((150, y), shown, font=font(FONT_MONO_REG, 28), fill=MAGENTA + (235,))
-        y += 52
+        shown = line[: max(0, int((t - at) * 46) + 1)]
+        col = CYAN if "SIGNAL ACQUIRED" in line else MAGENTA
+        d.text((150, y), shown, font=font(FONT_MONO_REG, 27), fill=col + (240,))
+        y += 56
 
-    if int(t * 2.5) % 2 == 0:
-        d.rectangle([150, y + 2, 168, y + 30], fill=MAGENTA + (220,))
+    if int(t * 2.8) % 2 == 0:
+        d.rectangle([150, y + 4, 170, y + 32], fill=CYAN + (230,))
 
-    width = int(min(1.0, t / 5.5) * 640)
-    d.line([(150, 272), (150 + width, 272)], fill=MAGENTA + (190,), width=2)
+    width = int(min(1.0, t / 5.2) * 760)
+    d.line([(150, 218), (150 + width, 218)], fill=MAGENTA + (210,), width=3)
 
 
 def scene_title(frame, t, local):
-    big_title(frame, "REPLICANT EDGE", 350, 176, MAGENTA, 8.0,
-              glitch=5.0 if local < 0.35 else 0.0)
+    big_title(frame, "REPLICANT EDGE", 280, 188, MAGENTA, 10.0,
+              glitch=7.0 if local < 0.35 else 0.0)
 
     d = ImageDraw.Draw(frame)
-    d.line([(660, 620), (1260, 620)], fill=MAGENTA + (200,), width=2)
-    spaced_text(d, (W / 2, 656), "NEON PROTOCOL // ACID PERCUSSION",
-                font(FONT_MONO, 30), CYAN + (255,), 3.0, anchor="ma")
-    d.text((W / 2, 724), "SEMI-MODULAR ANALOG PERCUSSION SYNTHESIZER",
-           font=font(FONT_MONO_REG, 23), fill=MUTED + (230,), anchor="ma")
-    d.text((W / 2, 768), "2 VCO  ·  24 PATCH POINTS  ·  8-STEP SEQUENCER",
-           font=font(FONT_MONO_REG, 21), fill=MAGENTA_HOT + (225,), anchor="ma")
-    d.text((W / 2, 818), "VST3   ·   AU   ·   STANDALONE",
-           font=font(FONT_MONO_REG, 20), fill=MUTED + (170,), anchor="ma")
+    # Version badge pill
+    pill = [W / 2 - 270, 498, W / 2 + 270, 546]
+    d.rounded_rectangle(pill, radius=8, fill=(20, 6, 36, 230), outline=CYAN + (230,), width=2)
+    spaced_text(d, (W / 2, 509), "v2.0  //  1:1 HARDWARE REFACTOR",
+                font(FONT_MONO, 21), CYAN + (255,), 2.0, anchor="ma")
+
+    d.line([(620, 585), (1300, 585)], fill=MAGENTA + (190,), width=2)
+    spaced_text(d, (W / 2, 616), "BEHRINGER EDGE 1:1 ANALOG PERCUSSION ENGINE",
+                font(FONT_MONO, 28), WHITE + (248,), 2.5, anchor="ma")
+    d.text((W / 2, 682), "2 TRI/SQR VCOs  ·  1->2 FM & SYNC  ·  24dB ZDF LADDER (LP/HP)  ·  15x10 BAY",
+           font=font(FONT_MONO_REG, 22), fill=MAGENTA_HOT + (235,), anchor="ma")
+    d.text((W / 2, 736), "VST3   ·   AU   ·   STANDALONE   ·   FREE & OPEN SOURCE (MIT)",
+           font=font(FONT_MONO_REG, 21), fill=MUTED + (210,), anchor="ma")
 
 
 def scene_panel(frame, t, local):
-    draw_ui(frame, PANEL_MAGENTA, (236, 196, 1448, 860), MAGENTA, scan_t=local * 0.45)
-    caption(frame, 80, 40, "01 / THE INSTRUMENT", "TWO VOICES. ONE LADDER.",
-            "VCO 1  ·  VCO 2  ·  NOISE  ·  4-POLE FILTER  ·  VCA")
+    # Full panel hero shot with room for top caption and bottom audio HUD
+    draw_ui(frame, PANEL_MAGENTA, (300, 198, 1320, 784), MAGENTA, scan_t=local * 0.40)
+    caption(frame, 80, 32, "01 / 1:1 HARDWARE ARCHITECTURE", "REBUILT FROM THE CIRCUIT UP.",
+            "DUAL 10-OCTAVE TRI/SQR VCOs  ·  2x OVERSAMPLED CORE  ·  ZERO-DELAY LADDER")
 
 
 def scene_patch(frame, t, local):
-    # Crop the patch bay and blow it up.
-    crop = PANEL_MAGENTA.crop((0, 62, 1280, 212))
-    rect = (60, 330, 1800, 211)
-    draw_ui(frame, crop, rect, CYAN, scan_t=local * 0.9)
+    # Blow up the newly aligned 15x10 patch bay
+    crop = PANEL_MAGENTA.crop((10, 64, 1270, 204))
+    rect = (60, 270, 1800, 200)
+    draw_ui(frame, crop, rect, CYAN, scan_t=local * 0.85)
 
-    # Animated cable glows over the real jacks.
-    scale = rect[2] / 1280.0
-    top = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0),
-           (7, 0), (8, 0), (9, 0), (10, 0), (11, 0)]
-    pairs = [(8, 0, 0, 1), (9, 0, 0, 0), (11, 0, 4, 1), (7, 0, 1, 1), (11, 1, 6, 1)]
-    colours = [MAGENTA, CYAN, YELLOW, LIME, (176, 107, 255)]
+    # Animated signal sparks along the 5 patched cables
+    scale_x = rect[2] / 1260.0
+    scale_y = rect[3] / 140.0
+    pairs = [
+        (8, 0, 0, 1, MAGENTA),
+        (9, 0, 0, 0, CYAN),
+        (11, 0, 4, 1, AMBER),
+        (7, 0, 1, 1, LIME),
+        (11, 1, 6, 1, NEON_PURPLE),
+    ]
+    d = ImageDraw.Draw(frame)
+    for i, (x1, r1, x2, r2, col) in enumerate(pairs):
+        ax = rect[0] + ((68 + x1 * 89) - 10) * scale_x
+        ay = rect[1] + ((111 if r1 == 0 else 160) - 64) * scale_y
+        bx = rect[0] + ((68 + x2 * 89) - 10) * scale_x
+        by = rect[1] + ((111 if r2 == 0 else 160) - 64) * scale_y
+        phase = (local * 0.85 + i * 0.19) % 1.0
+        px = ax + (bx - ax) * phase
+        py = ay + (by - ay) * phase + math.sin(phase * math.pi) * 26
+        d.ellipse([px - 8, py - 8, px + 8, py + 8], fill=col + (160,))
+        d.ellipse([px - 4, py - 4, px + 4, py + 4], fill=WHITE + (245,))
 
-    for i, (x1, r1, x2, r2) in enumerate(pairs):
-        a = (rect[0] + (104 + x1 * 88) * scale,
-             rect[1] + ((120 if r1 == 0 else 180) - 62) * scale)
-        b = (rect[0] + (104 + x2 * 88) * scale,
-             rect[1] + ((120 if r2 == 0 else 180) - 62) * scale)
-        phase = (local * 0.9 + i * 0.2) % 1.0
+    caption(frame, 80, 42, "02 / 15 x 10 SEMI-MODULAR PATCH BAY", "TRUE NORMALLED SWITCHING JACKS.",
+            "PATCHING EXT AUDIO BREAKS INTERNAL NOISE  ·  VCF MOD OVERRIDES NOISE FM")
 
-        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ld = ImageDraw.Draw(layer)
-        mid = ((a[0] + b[0]) / 2, max(a[1], b[1]) + 34)
-        ld.line([a, mid, b], fill=colours[i] + (120,), width=9, joint="curve")
-        frame.alpha_composite(layer.filter(ImageFilter.GaussianBlur(10)))
+    cards = [
+        ("EXT AUDIO", "Replaces White/Pink noise in the mixer. Feedback (VCA -> EXT) screams safely.", MAGENTA),
+        ("VCF MOD", "Breaks internal noise FM; front-panel VCF MOD knob becomes its CV attenuator.", CYAN),
+        ("1-2 FM + CV", "Modulate VCO1/2 pitch, FM depth, decay times, VCA gain & clock tempo.", LIME),
+    ]
+    for i, (head, desc, col) in enumerate(cards):
+        cx = 60 + i * 610
+        cy = 560
+        d.rounded_rectangle([cx, cy, cx + 580, cy + 200], radius=8,
+                            fill=(12, 6, 24, 215), outline=col + (170,), width=2)
+        d.text((cx + 28, cy + 26), head, font=font(FONT_TITLE, 48), fill=col + (255,))
+        # wrap text cleanly in 2 lines
+        words = desc.split()
+        l1 = " ".join(words[:7])
+        l2 = " ".join(words[7:])
+        d.text((cx + 28, cy + 96), l1, font=font(FONT_MONO_REG, 19), fill=WHITE + (235,))
+        d.text((cx + 28, cy + 128), l2, font=font(FONT_MONO_REG, 19), fill=MUTED + (235,))
 
-        d = ImageDraw.Draw(frame)
-        d.line([a, mid, b], fill=colours[i] + (235,), width=3, joint="curve")
 
-        # Travelling spark.
-        px = a[0] + (b[0] - a[0]) * phase
-        py = a[1] + (b[1] - a[1]) * phase + math.sin(phase * math.pi) * 34
-        d.ellipse([px - 6, py - 6, px + 6, py + 6], fill=WHITE + (230,))
+def scene_voice(frame, t, local):
+    # Zoom into the Voice + Filter + VCA modules (excluding Scope)
+    crop = PANEL_MAGENTA.crop((12, 202, 904, 564))
+    rect = (60, 235, 1180, 479)
+    draw_ui(frame, crop, rect, MAGENTA, scan_t=local * 0.7)
 
-    caption(frame, 80, 60, "02 / PATCH BAY", "PATCH IT LIKE HARDWARE.",
-            "24 JACKS  ·  CV + AUDIO  ·  DRAG OUT TO IN  ·  RIGHT-CLICK TO UNPATCH")
+    caption(frame, 80, 36, "03 / ANALOG VOICE & 24dB ZDF LADDER", "PUNCH. BITE. SELF-OSCILLATION.",
+            "1:1 BEHRINGER EDGE SIGNAL FLOW  ·  DISCRETE MIXER OVERDRIVE  ·  TRUE LP & HP LADDER")
 
     d = ImageDraw.Draw(frame)
-    for i, line in enumerate(("EVERY KNOB HAS A JACK.", "EVERY JACK GOES SOMEWHERE.",
-                              "FEEDBACK IS ALLOWED.")):
-        d.text((80, 700 + i * 36), line, font=font(FONT_MONO_REG, 23), fill=MUTED + (235,))
+    bullets = [
+        ("VCO 1 -> VCO 2 FM", "Fixed 1:1 direction! Continuous exponential FM & subsample Hard Sync.", CYAN),
+        ("24dB ZDF LADDER", "4-pole LP & binomial pole-mixed HP with clean self-oscillation.", MAGENTA),
+        ("VCA FAST / SLOW", "Authentic ~1 ms percussive snap vs ~100 ms smooth analog swell.", AMBER),
+        ("+/-5 OCTAVE VCO EG", "Massive analog 909-style pitch drops & laser percussion zaps.", LIME),
+    ]
+    bx = 1280
+    for i, (head, sub, col) in enumerate(bullets):
+        by = 235 + i * 124
+        d.rounded_rectangle([bx, by, bx + 580, by + 106], radius=6,
+                            fill=(12, 6, 24, 220), outline=col + (165,), width=2)
+        d.text((bx + 20, by + 12), head, font=font(FONT_MONO, 21), fill=col + (255,))
+        words = sub.split()
+        mid = len(words) // 2 + 1
+        d.text((bx + 20, by + 44), " ".join(words[:mid]), font=font(FONT_MONO_REG, 17), fill=WHITE + (235,))
+        d.text((bx + 20, by + 70), " ".join(words[mid:]), font=font(FONT_MONO_REG, 17), fill=MUTED + (230,))
 
 
-def scene_sequence(frame, t, local):
-    crop = PANEL_MAGENTA.crop((0, 560, 1280, 758))
-    rect = (60, 330, 1800, 279)
+def scene_sequencer(frame, t, local):
+    crop = PANEL_MAGENTA.crop((12, 564, 1268, 754))
+    rect = (60, 280, 1800, 272)
     draw_ui(frame, crop, rect, MAGENTA, scan_t=local * 1.1)
 
-    # Step playhead.
-    scale = rect[2] / 1280.0
-    step = int(local * 4.0) % 8
-    x = rect[0] + (596 + step * 84 + 24) * scale
-    y = rect[1] + (620 - 560) * scale
+    # Highlight active step & LED tempo
+    scale_x = rect[2] / 1256.0
+    scale_y = rect[3] / 190.0
+    speed = 18.0 if t >= 46.0 else 4.5
+    step = int(local * speed) % 8
+    sx = rect[0] + (596 + step * 84 + 24 - 12) * scale_x
+    sy = rect[1] + (616 - 564) * scale_y
     d = ImageDraw.Draw(frame)
-    d.rectangle([x - 28 * scale, y - 10, x + 28 * scale, y + 52 * scale],
-                outline=MAGENTA + (230,), width=3)
+    d.rectangle([sx - 30 * scale_x, sy - 10, sx + 30 * scale_x, sy + 132 * scale_y],
+                outline=CYAN + (235,), width=3)
 
-    caption(frame, 80, 60, "03 / SEQUENCER", "EIGHT STEPS. NO MERCY.",
-            "PITCH + VELOCITY PER STEP  ·  TRIGGER / PLAY / ADVANCE  ·  RED LED TEMPO READOUT")
+    # Tempo LED highlight
+    tx = rect[0] + (26 - 12) * scale_x
+    ty = rect[1] + (688 - 564) * scale_y
+    d.rectangle([tx - 4, ty - 4, tx + 110 * scale_x + 4, ty + 54 * scale_y + 4],
+                outline=RED_LED + (235,), width=3)
 
-    # Highlight the tempo readout inside the crop.
-    tx = rect[0] + 26 * scale
-    ty = rect[1] + (688 - 560) * scale
-    d.rectangle([tx - 4, ty - 4, tx + 110 * scale + 4, ty + 54 * scale + 4],
-                outline=RED_LED + (220,), width=3)
+    # If in audio-rate section (46s+), overlay glowing 1800 BPM indicator!
+    if t >= 46.0:
+        d.rounded_rectangle([tx, ty, tx + 110 * scale_x, ty + 54 * scale_y],
+                            radius=4, fill=(14, 4, 8, 245), outline=RED_LED + (255,), width=2)
+        d.text((tx + 55 * scale_x, ty + 24 * scale_y), "1800",
+               font=font(FONT_MONO, 34), fill=RED_LED + (255,), anchor="mm")
 
-    for i, line in enumerate(("PITCH AND VELOCITY REALLY MOVE THE VOICE.", "CLICK THE RED DISPLAY TO TYPE A TEMPO.",
-                              "ADV/CLOCK PATCH POINT FOR EXTERNAL GEAR.")):
-        d.text((80, 700 + i * 36), line, font=font(FONT_MONO_REG, 23), fill=MUTED + (235,))
+    caption(frame, 80, 40, "04 / 8-STEP AUDIO-RATE SEQUENCER", "10 TO 10,000 BPM. ZERO MERCY.",
+            "DUAL PITCH & VELOCITY ROWS  ·  AUDIO-RATE WAVETABLE MODE  ·  INT / MIDI / EXT CLOCK")
 
-
-def scene_presets(frame, t, local):
-    crop = DRAWER.crop((0, 760, 1280, 1100))
-    rect = (60, 330, 1800, 450)
-    draw_ui(frame, crop, rect, LIME, scan_t=local * 0.8)
-
-    caption(frame, 80, 60, "04 / PRESET ARCHIVE", "FACTORY. AND YOURS.",
-            "26 FACTORY PATCHES  ·  SAVE / DELETE  ·  IMPORT + EXPORT .EDGY")
-
-    d = ImageDraw.Draw(frame)
-
-    for i, line in enumerate(("SAVE THE PATCH YOU JUST FOUND.", "NAME IT. KEEP IT.",
-                              "TRADE IT AS A SINGLE .EDGY FILE.")):
-        d.text((80, 818 + i * 36), line, font=font(FONT_MONO_REG, 23), fill=MUTED + (235,))
-
-
-def scene_mutation(frame, t, local):
-    # Header strip with the RANDOM button, blown up.
-    crop = PANEL_MAGENTA.crop((440, 8, 1280, 62))
-    rect = (120, 300, 1680, 150)
-    draw_ui(frame, crop, rect, MAGENTA, scan_t=local * 1.3)
-
-    # Pulsing ring around the button.
-    bx = rect[0] + (998 - 440) * (rect[2] / 840.0)
-    by = rect[1] + (20 - 8) * (rect[3] / 54.0)
-    bw = 98 * (rect[2] / 840.0)
-    bh = 30 * (rect[3] / 54.0)
-    pulse = 0.5 + 0.5 * math.sin(local * 6.0)
-
-    d = ImageDraw.Draw(frame)
-    for i in range(3):
-        pad = 6 + i * 7 + pulse * 5
-        d.rounded_rectangle([bx - pad, by - pad, bx + bw + pad, by + bh + pad],
-                            radius=6, outline=MAGENTA + (int(150 - i * 45),), width=2)
-
-    caption(frame, 120, 60, "05 / MUTATION ENGINE", "RANDOM. EVERY TIME.",
-            "ONE BUTTON BUILDS A NEW PATCH  ·  VOICE, LINE AND CABLES")
-
-    # Mutating parameter bars.
-    rng = np.random.default_rng(int(local * 6) + 17)
-    labels = ["CUTOFF", "RESONANCE", "VCO 1", "VCO 2", "FM", "DECAY", "NOISE", "DRIVE"]
-    for i, label in enumerate(labels):
-        y = 520 + i * 56
-        d.text((120, y), label, font=font(FONT_MONO, 18), fill=MUTED + (230,))
-        value = float(rng.random())
-        width = int(60 + value * 900)
-        d.rectangle([300, y + 2, 300 + 900, y + 24], outline=MAGENTA + (70,), width=1)
-        d.rectangle([300, y + 2, 300 + width, y + 24],
-                    fill=(MAGENTA if i % 2 == 0 else CYAN) + (215,))
-
-    d.text((1240, 520), "26 FACTORY PATCHES", font=font(FONT_MONO, 20), fill=WHITE + (235,))
-    d.text((1240, 556), "INFINITE MUTATIONS", font=font(FONT_MONO, 20), fill=MAGENTA + (235,))
-    d.text((1240, 600), "SAVE THE ONES", font=font(FONT_MONO_REG, 18), fill=MUTED + (225,))
-    d.text((1240, 626), "YOU LIKE.", font=font(FONT_MONO_REG, 18), fill=MUTED + (225,))
-
-
-def scene_skins(frame, t, local):
-    draw_ui(frame, PANEL_LIME, (70, 300, 880, 522), LIME)
-    draw_ui(frame, PANEL_BLUE, (970, 300, 880, 522), (79, 195, 255))
-
-    d = ImageDraw.Draw(frame)
-    d.text((70, 840), "TOXIC LIME", font=font(FONT_MONO, 24), fill=LIME + (255,))
-    d.text((970, 840), "CHROME BLUE", font=font(FONT_MONO, 24), fill=(79, 195, 255, 255))
-    d.text((W / 2, 52), "THREE SKINS. ONE CIRCUIT.", font=font(FONT_TITLE, 58),
-           fill=WHITE + (245,), anchor="ma")
-    d.text((W / 2, 122), "NEON MAGENTA  ·  TOXIC LIME  ·  CHROME BLUE",
-           font=font(FONT_MONO_REG, 21), fill=MUTED + (225,), anchor="ma")
-
-
-def scene_features(frame, t, local):
-    d = ImageDraw.Draw(frame)
-    d.text((80, 120), "05 / THE CIRCUIT", font=font(FONT_MONO, 24), fill=CYAN + (230,))
-    d.line([(80, 168), (220, 168)], fill=MAGENTA + (255,), width=3)
-
-    columns = [
-        ("2 VCO", "TRIANGLE / SQUARE / SAW", "HARD SYNC + 1-2 FM"),
-        ("24 POINTS", "CV AND AUDIO", "FEEDBACK ALLOWED"),
-        ("3 EGs", "VCO · VCF · VCA", "FAST / SLOW VCA"),
-        ("8 STEPS", "PITCH + VELOCITY", "INT · MIDI · EXT"),
+    notes = [
+        ("10 - 10,000 BPM", "Push the sequencer into audio rates for buzzing industrial wavetable timbres.", MAGENTA),
+        ("TRUE VELOCITY DYNAMICS", "Per-step velocity drives VCA & VCF EGs all the way down to silent rests.", CYAN),
+        ("HOST TRANSPORT SYNC", "Follows your DAW clock out of the box, or patch ADV/CLOCK for modular grooves.", LIME),
     ]
+    for i, (head, desc, col) in enumerate(notes):
+        cx = 60 + i * 610
+        cy = 610
+        d.rounded_rectangle([cx, cy, cx + 580, cy + 170], radius=8,
+                            fill=(12, 6, 24, 215), outline=col + (165,), width=2)
+        d.text((cx + 24, cy + 20), head, font=font(FONT_MONO, 22), fill=col + (255,))
+        words = desc.split()
+        mid = len(words) // 2 + 1
+        d.text((cx + 24, cy + 66), " ".join(words[:mid]), font=font(FONT_MONO_REG, 18), fill=WHITE + (235,))
+        d.text((cx + 24, cy + 98), " ".join(words[mid:]), font=font(FONT_MONO_REG, 18), fill=MUTED + (230,))
 
-    for i, (head, line1, line2) in enumerate(columns):
+
+def scene_skins_presets(frame, t, local):
+    draw_ui(frame, PANEL_LIME, (70, 210, 860, 510), LIME)
+    draw_ui(frame, PANEL_BLUE, (990, 210, 860, 510), BLUE)
+
+    d = ImageDraw.Draw(frame)
+    caption(frame, 70, 32, "05 / 30 FACTORY PATCHES & 3 SKINS", "CYBERPUNK SHELL. ANALOG SOUL.",
+            "NEON MAGENTA  ·  TOXIC LIME  ·  CHROME BLUE  ·  50-300% RESIZABLE UI")
+
+    d.text((70, 742), "TOXIC LIME", font=font(FONT_MONO, 24), fill=LIME + (255,))
+    d.text((990, 742), "CHROME BLUE", font=font(FONT_MONO, 24), fill=BLUE + (255,))
+
+    # Preset highlights strip
+    d.rounded_rectangle([70, 800, 1850, 960], radius=8,
+                        fill=(12, 6, 24, 225), outline=MAGENTA + (150,), width=2)
+    d.text((100, 822), "30 RECALIBRATED FACTORY PRESETS  //  SAVE · IMPORT · EXPORT (.EDGY)  //  1-CLICK RANDOM MUTATION",
+           font=font(FONT_MONO, 21), fill=CYAN + (245,))
+    d.text((100, 868), "NEW v2.0 SIGNATURES:   EDGE 909 KICK   ·   METALLIC FM SNARE   ·   PINGED LADDER HP   ·   AUDIO-RATE WAVETABLE",
+           font=font(FONT_MONO_REG, 20), fill=WHITE + (235,))
+    d.text((100, 910), "PLUS:  NEON PULSE  ·  ACID PROTOCOL  ·  RAZOR WIRE  ·  GHOST WIRE  ·  FEEDBACK GRID  ·  PATCH LAB  + 20 MORE",
+           font=font(FONT_MONO_REG, 19), fill=MUTED + (225,))
+
+
+def scene_specs(frame, t, local):
+    caption(frame, 80, 42, "06 / v2.0 1:1 HARDWARE AUDIT", "EVERY CIRCUIT DETAIL VERIFIED.",
+            "158 AUTOMATED DSP & UI REGRESSION CHECKS  ·  REAL-TIME SAFE (ZERO ALLOCATIONS)")
+
+    cols = [
+        ("DUAL 10-OCT VCOs", "Triangle & Square on BOTH VCO 1 & VCO 2", "PolyBLAMP + PolyBLEP · 2x Oversampled", MAGENTA),
+        ("1->2 FM + SYNC", "VCO 1 exponentially modulates VCO 2", "Subsample-accurate Hard Sync + +/-5 Oct EG", CYAN),
+        ("24dB ZDF LADDER", "4-Pole LP & Pole-Mixed 24dB/oct HP", "Self-oscillation + discrete mixer overdrive", LIME),
+        ("15x10 + 10k BPM", "Normalled EXT AUDIO & VCF MOD jacks", "FAST 1ms / SLOW 100ms VCA · 10-10,000 BPM", AMBER),
+    ]
+    d = ImageDraw.Draw(frame)
+    for i, (head, l1, l2, col) in enumerate(cols):
         x = 80 + (i % 2) * 900
-        y = 240 + (i // 2) * 280
-        d.rectangle([x, y, x + 820, y + 210], outline=MAGENTA + (110,), width=2)
-        d.text((x + 30, y + 26), head, font=font(FONT_TITLE, 62), fill=MAGENTA + (255,))
-        d.text((x + 30, y + 110), line1, font=font(FONT_MONO, 21), fill=WHITE + (235,))
-        d.text((x + 30, y + 148), line2, font=font(FONT_MONO_REG, 19), fill=MUTED + (225,))
+        y = 240 + (i // 2) * 320
+        d.rounded_rectangle([x, y, x + 840, y + 260], radius=10,
+                            fill=(12, 6, 24, 225), outline=col + (185,), width=2)
+        d.text((x + 36, y + 32), head, font=font(FONT_TITLE, 64), fill=col + (255,))
+        d.text((x + 36, y + 126), l1, font=font(FONT_MONO, 22), fill=WHITE + (245,))
+        d.text((x + 36, y + 168), l2, font=font(FONT_MONO_REG, 20), fill=MUTED + (235,))
 
 
 def scene_end(frame, t, local):
     d = ImageDraw.Draw(frame)
+    cx, cy = W / 2, 220
 
-    cx, cy = W / 2, 250
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse([cx - 62, cy - 62, cx + 62, cy + 62], outline=MAGENTA + (255,), width=3)
-    zig = [(cx - 32, cy + 12), (cx - 14, cy - 18), (cx + 2, cy + 14),
-           (cx + 18, cy - 18), (cx + 34, cy + 10)]
-    gd.line(zig, fill=MAGENTA + (255,), width=6)
+    gd.ellipse([cx - 64, cy - 64, cx + 64, cy + 64], outline=MAGENTA + (255,), width=4)
+    zig = [(cx - 34, cy + 12), (cx - 14, cy - 20), (cx + 2, cy + 15),
+           (cx + 18, cy - 20), (cx + 34, cy + 10)]
+    gd.line(zig, fill=CYAN + (255,), width=6)
     frame.alpha_composite(glow.filter(ImageFilter.GaussianBlur(14)))
-    d.ellipse([cx - 62, cy - 62, cx + 62, cy + 62], outline=MAGENTA + (230,), width=3)
-    d.line(zig, fill=MAGENTA + (255,), width=5)
+    d.ellipse([cx - 64, cy - 64, cx + 64, cy + 64], outline=MAGENTA + (240,), width=3)
+    d.line(zig, fill=CYAN + (255,), width=5)
 
-    big_title(frame, "REPLICANT EDGE", 360, 150, MAGENTA, 7.0)
+    big_title(frame, "REPLICANT EDGE", 320, 166, MAGENTA, 8.0)
 
-    d.line([(700, 570), (1220, 570)], fill=MAGENTA + (180,), width=2)
-    spaced_text(d, (W / 2, 610), "DESIGNED FOR THE UNDERGROUND",
-                font(FONT_MONO, 26), CYAN + (240,), 2.5, anchor="ma")
-    d.text((W / 2, 684), "VST3   ·   AU   ·   STANDALONE",
-           font=font(FONT_MONO_REG, 22), fill=MUTED + (220,), anchor="ma")
-    d.text((W / 2, 726), "24 PATCH POINTS  ·  8-STEP SEQUENCER  ·  RANDOM MUTATION",
-           font=font(FONT_MONO_REG, 20), fill=MAGENTA_HOT + (215,), anchor="ma")
-    d.text((W / 2, 786), "github.com/DanimanX/ReplicantEdgy",
-           font=font(FONT_MONO_REG, 24), fill=WHITE + (230,), anchor="ma")
-    d.text((W / 2, 836), "DANIMANX", font=font(FONT_MONO, 20), fill=MAGENTA + (180,),
+    d.line([(660, 520), (1260, 520)], fill=CYAN + (195,), width=2)
+    spaced_text(d, (W / 2, 554), "v2.0  //  1:1 BEHRINGER EDGE SYNTHESIZER",
+                font(FONT_MONO, 27), CYAN + (250,), 2.5, anchor="ma")
+    d.text((W / 2, 622), "VST3   ·   AU   ·   STANDALONE   ·   macOS · Windows · Linux",
+           font=font(FONT_MONO_REG, 23), fill=WHITE + (235,), anchor="ma")
+    d.text((W / 2, 672), "FREE & OPEN SOURCE (MIT LICENSE)",
+           font=font(FONT_MONO, 22), fill=LIME + (240,), anchor="ma")
+    d.text((W / 2, 742), "github.com/DanimanX/ReplicantEdgy",
+           font=font(FONT_MONO, 28), fill=WHITE + (250,), anchor="ma")
+    d.text((W / 2, 804), "DANIMANX STUDIO", font=font(FONT_MONO, 20), fill=MAGENTA + (210,),
            anchor="ma")
 
 
 # ---------------------------------------------------------------------------
-# Frame assembly
+# Composition & encoding
 # ---------------------------------------------------------------------------
-def load_png(name):
-    return Image.open(os.path.join(ASSETS, name)).convert("RGB")
-
-
-CITY = FOG = VIGNETTE = SCAN = NOISE = BG = None
+CITY = FOG = VIGNETTE = SCAN = BG = None
 PANEL_MAGENTA = PANEL_LIME = PANEL_BLUE = DRAWER = None
 
 
 def init_visuals():
-    global CITY, FOG, VIGNETTE, SCAN, NOISE, BG
+    global CITY, FOG, VIGNETTE, SCAN, BG
     global PANEL_MAGENTA, PANEL_LIME, PANEL_BLUE, DRAWER
     CITY = make_city()
     FOG = make_fog()
     VIGNETTE = make_vignette()
     SCAN = make_scanlines()
-    NOISE = make_noise_tiles()
     BG = gradient_background()
-    PANEL_MAGENTA = load_png("replicantedgy_ui_magenta.png")
-    PANEL_LIME = load_png("replicantedgy_ui_lime.png")
-    PANEL_BLUE = load_png("replicantedgy_ui_blue.png")
-    DRAWER = load_png("replicantedgy_drawer.png")
+    PANEL_MAGENTA = Image.open(os.path.join(ASSETS, "replicantedgy_ui_magenta.png")).convert("RGB")
+    PANEL_LIME = Image.open(os.path.join(ASSETS, "replicantedgy_ui_lime.png")).convert("RGB")
+    PANEL_BLUE = Image.open(os.path.join(ASSETS, "replicantedgy_ui_blue.png")).convert("RGB")
+    DRAWER = Image.open(os.path.join(ASSETS, "replicantedgy_drawer.png")).convert("RGB")
 
 
-def render_frame(t):
+def render_frame(t, audio_mono=None):
     frame = BG.convert("RGBA").copy()
     frame.alpha_composite(CITY)
-    frame.alpha_composite(FOG, (int(30 * math.sin(t * 0.13)), int(12 * math.sin(t * 0.21))))
-    draw_rain(frame, t, 1.0 if t < 8 or t > 60 else 0.55)
+    frame.alpha_composite(FOG, (int(28 * math.sin(t * 0.14)), int(10 * math.sin(t * 0.22))))
+    draw_rain(frame, t, 0.9 if (t < 6.0 or t > 60.0) else 0.45)
 
     pulse = kick_pulse(t)
     if pulse > 0.01:
         glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         gd = ImageDraw.Draw(glow)
-        gd.ellipse([W / 2 - 520, 100, W / 2 + 520, 700],
-                   fill=(255, 40, 140, int(10 + 28 * pulse)))
-        frame.alpha_composite(glow.filter(ImageFilter.GaussianBlur(80)))
+        gd.ellipse([W / 2 - 520, 80, W / 2 + 520, 680],
+                   fill=(255, 16, 128, int(10 + 26 * pulse)))
+        frame.alpha_composite(glow.filter(ImageFilter.GaussianBlur(75)))
 
-    if t < 5.0:
+    show_hud = True
+    if t < 5.5:
         scene_intro(frame, t)
-    elif t < 11.0:
-        scene_title(frame, t, t - 5.0)
-    elif t < 18.0:
-        scene_panel(frame, t, t - 11.0)
-    elif t < 28.0:
-        scene_patch(frame, t, t - 18.0)
+        show_hud = False
+    elif t < 11.5:
+        scene_title(frame, t, t - 5.5)
+    elif t < 20.0:
+        scene_panel(frame, t, t - 11.5)
+    elif t < 29.0:
+        scene_patch(frame, t, t - 20.0)
     elif t < 38.0:
-        scene_sequence(frame, t, t - 28.0)
-    elif t < 46.0:
-        scene_presets(frame, t, t - 38.0)
-    elif t < 52.0:
-        scene_mutation(frame, t, t - 46.0)
-    elif t < 58.0:
-        scene_skins(frame, t, t - 52.0)
-    elif t < 65.0:
-        scene_features(frame, t, t - 58.0)
+        scene_voice(frame, t, t - 29.0)
+    elif t < 47.0:
+        scene_sequencer(frame, t, t - 38.0)
+    elif t < 54.0:
+        scene_skins_presets(frame, t, t - 47.0)
+    elif t < 61.0:
+        scene_specs(frame, t, t - 54.0)
     else:
-        scene_end(frame, t, t - 65.0)
+        scene_end(frame, t, t - 61.0)
+        show_hud = False
+
+    if show_hud:
+        draw_audio_hud(frame, t, audio_mono, active_preset_name(t))
 
     frame.alpha_composite(SCAN)
     frame.alpha_composite(VIGNETTE)
 
-    if t > 0.4:
-        frame.alpha_composite(NOISE[int(t * 30) % len(NOISE)])
-
-    if t < 0.5:
-        k = t / 0.5
-        frame = Image.eval(frame, lambda v: int(v * k))
-    if t > DURATION - 2.0:
-        k = max(0.0, (DURATION - t) / 2.0)
-        frame = Image.eval(frame, lambda v: int(v * k))
-
-    cuts = (5.0, 11.0, 18.0, 28.0, 38.0, 46.0, 52.0, 58.0, 65.0)
-    for cut in cuts:
-        if 0 <= t - cut < 0.12:
-            arr = np.array(frame)
-            rng = np.random.default_rng(int(t * 10000) + int(cut))
-            for _ in range(5):
-                y0 = int(rng.integers(0, H - 60))
-                hgt = int(rng.integers(10, 60))
-                arr[y0:y0 + hgt] = np.roll(arr[y0:y0 + hgt],
-                                            int(rng.integers(-40, 40)), axis=1)
-            frame = Image.fromarray(arr)
-            break
+    if t < 0.45:
+        k = t / 0.45
+        arr = (np.array(frame, dtype=np.float32) * k).astype(np.uint8)
+        frame = Image.fromarray(arr)
+    elif t > DURATION - 1.6:
+        k = max(0.0, (DURATION - t) / 1.6)
+        arr = (np.array(frame, dtype=np.float32) * k).astype(np.uint8)
+        frame = Image.fromarray(arr)
 
     return frame.convert("RGB")
 
 
 def main():
+    preview_only = "--preview" in sys.argv
     audio_only = "--audio-only" in sys.argv
-    frames_only = "--frames-only" in sys.argv
 
-    if not frames_only:
-        mix_path = build_audio()
-    else:
-        mix_path = os.path.join(ASSETS, "replicantedgy_mix.wav")
-
+    mix_wav, audio_mono = build_audio()
     if audio_only:
         return
 
     init_visuals()
 
-    out_path = os.path.join(ASSETS, "replicantedgy_promo_1080p.mp4")
+    if preview_only:
+        os.makedirs(PREVIEW_DIR, exist_ok=True)
+        key_times = [3.5, 8.5, 15.0, 24.0, 33.5, 46.5, 50.5, 57.5, 64.5]
+        for idx, t in enumerate(key_times):
+            img = render_frame(t, audio_mono)
+            out = os.path.join(PREVIEW_DIR, f"frame_{idx:02d}_t{t:04.1f}.png")
+            img.save(out)
+            print(f"[preview] saved {out}")
+        return
+
+    # Save 1080p hero poster frame (from panel showcase with live audio HUD)
     poster_path = os.path.join(ASSETS, "replicantedgy_poster.png")
+    poster = render_frame(15.5, audio_mono)
+    poster.save(poster_path, optimize=True)
+    print(f"[poster] wrote {poster_path}")
+
+    out_mp4 = os.path.join(ASSETS, "replicantedgy_promo_1080p.mp4")
+    total_frames = int(DURATION * FPS)
 
     cmd = [
-        "ffmpeg", "-y", "-v", "error",
-        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-        "-i", mix_path,
-        "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-        "-c:a", "aac", "-b:a", "192k",
-        "-shortest", out_path,
+        "ffmpeg", "-y",
+        "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(FPS),
+        "-i", "-",
+        "-i", mix_wav,
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-preset", "medium", "-crf", "18",
+        "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "256k",
+        "-shortest",
+        out_mp4,
     ]
 
+    print(f"[video] encoding {total_frames} frames -> {out_mp4} ...")
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    total = int(DURATION * FPS)
+    try:
+        for f in range(total_frames):
+            t = f / FPS
+            img = render_frame(t, audio_mono)
+            proc.stdin.write(img.tobytes())
+            if (f + 1) % 150 == 0 or f + 1 == total_frames:
+                print(f"[video] {f + 1}/{total_frames} frames ({100.0 * (f + 1) / total_frames:.1f}%)")
+    finally:
+        proc.stdin.close()
+        ret = proc.wait()
+        if ret != 0:
+            raise SystemExit(f"ffmpeg exited with code {ret}")
 
-    for i in range(total):
-        t = i / FPS
-        frame = render_frame(t)
-
-        if i == int(22.0 * FPS):
-            frame.save(poster_path)
-
-        proc.stdin.write(frame.tobytes())
-
-        if i % 150 == 0:
-            print(f"[video] frame {i}/{total}  ({t:5.1f}s)")
-
-    proc.stdin.close()
-    proc.wait()
-
-    if proc.returncode != 0:
-        print("[error] ffmpeg failed")
-        sys.exit(1)
-
-    print(f"[video] wrote {out_path}")
-    print(f"[video] poster {poster_path}")
+    print(f"[SUCCESS] Promo video ready: {out_mp4}")
 
 
 if __name__ == "__main__":

@@ -25,6 +25,12 @@ namespace ReplicantEdgy
         /** Bipolar -1..1 curve used by the ENVELOPE amount knobs. */
         inline float bipolar (float v) noexcept { return clamp (v, -1.0f, 1.0f); }
 
+        /** Flush tiny denormal floats to zero to keep feedback paths fast and clean. */
+        inline float flushDenormal (float v) noexcept
+        {
+            return (std::abs (v) < 1.0e-20f || ! std::isfinite (v)) ? 0.0f : v;
+        }
+
         /** Equal-tempered semitones to a frequency multiplier. */
         inline float semitonesToRatio (float semitones) noexcept
         {
@@ -47,10 +53,36 @@ namespace ReplicantEdgy
             return lo * std::pow (hi / lo, clamp01 (norm));
         }
 
+        /** Fast Padé-style tanh approximation with guaranteed [-1, 1] bounds. */
+        inline float fastTanh (float x) noexcept
+        {
+            if (! std::isfinite (x))
+                return 0.0f;
+
+            if (x > 4.5f)  return 1.0f;
+            if (x < -4.5f) return -1.0f;
+
+            const float x2 = x * x;
+            return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+        }
+
         /** Soft clipper used on audio buses so a wild patch can never explode. */
         inline float softClip (float v) noexcept
         {
-            return std::tanh (juce::jlimit (-6.0f, 6.0f, v));
+            return std::tanh (juce::jlimit (-6.0f, 6.0f, std::isfinite (v) ? v : 0.0f));
+        }
+
+        /** Discrete analog transistor mixer saturation: subtle even-harmonic
+            asymmetry like the Behringer Edge's mixer driving the ladder filter. */
+        inline float mixerOverdrive (float v) noexcept
+        {
+            if (! std::isfinite (v))
+                return 0.0f;
+
+            const float clamped = juce::jlimit (-6.0f, 6.0f, v);
+            // Slight asymmetric bias produces warm 2nd harmonic grit when driven.
+            const float biased = clamped + 0.06f * clamped * clamped * (clamped > 0.0f ? 1.0f : -0.5f);
+            return std::tanh (biased);
         }
 
         /** Maps -1..1 to 0..1 (used for unipolar sequencer pitch offsets). */
@@ -74,7 +106,7 @@ namespace ReplicantEdgy
         inline constexpr const char* hardSync     = "hard_sync";
         inline constexpr const char* fmAmount     = "fm_amt";
 
-        inline constexpr const char* seqPitchMod  = "seq_pitch_mod";
+        inline constexpr const char* seqPitchMod    = "seq_pitch_mod";
         inline constexpr const char* seqPitchTarget = "seq_pitch_target";
 
         inline constexpr const char* egDecay      = "eg_decay";
@@ -124,6 +156,7 @@ namespace ReplicantEdgy
             case ClockScale::Div8T:  return 1.0f / 3.0f;
             case ClockScale::Div16T: return 1.0f / 6.0f;
             case ClockScale::Div32T: return 1.0f / 12.0f;
+            case ClockScale::NumScales:
             default:                 return 0.25f;
         }
     }

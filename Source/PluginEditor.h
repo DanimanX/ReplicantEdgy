@@ -43,6 +43,7 @@ public:
     /** Used by generate_snapshot to patch a cable without a mouse. */
     bool connectJacks (ReplicantEdgy::Jack source, ReplicantEdgy::Jack destination);
     void refreshFromProcessor();
+    void stepLiveVisuals();
 
     /** Logical height: the 760 px panel, plus the drawer while it is out. */
     int getLogicalHeight() const noexcept;
@@ -189,6 +190,7 @@ public:
 
     bool connectJacks (ReplicantEdgy::Jack source, ReplicantEdgy::Jack destination);
     void refreshFromProcessor();
+    void stepLiveVisuals() { panel.stepLiveVisuals(); }
 
     /** 0.5 = 50 %, 3.0 = 300 %. Public so the test suite can drive it. */
     void setZoom (float newZoom);

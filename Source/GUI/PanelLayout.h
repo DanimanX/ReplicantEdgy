@@ -17,21 +17,22 @@ namespace ReplicantEdgy::Layout
 
     inline constexpr int headerHeight = 70;
 
-    // Patch bay grid.
-    inline constexpr float jackStartX = 104.0f;
-    inline constexpr float jackStepX  = 88.0f;
-    inline constexpr float jackRadius = 17.0f;
-    inline constexpr float jackTopY   = 120.0f;
-    inline constexpr float jackBottomY = 180.0f;
-    inline constexpr float jackLabelTopY = 84.0f;
-    inline constexpr float jackLabelBottomY = 144.0f;
+    // Patch bay grid: top labels ABOVE top jacks, bottom labels BELOW bottom
+    // jacks so hanging cables never obscure any jack label.
+    inline constexpr float jackStartX       = 68.0f;
+    inline constexpr float jackStepX        = 89.0f;
+    inline constexpr float jackRadius       = 15.5f;
+    inline constexpr float jackLabelTopY    = 83.0f;
+    inline constexpr float jackTopY         = 111.0f;
+    inline constexpr float jackBottomY      = 160.0f;
+    inline constexpr float jackLabelBottomY = 189.0f;
 
-    // Section boxes.
-    inline juce::Rectangle<float> osc1Section()   { return { 16.0f, 206.0f, 370.0f, 174.0f }; }
-    inline juce::Rectangle<float> egSection()     { return { 392.0f, 206.0f, 84.0f, 174.0f }; }
-    inline juce::Rectangle<float> noiseSection()  { return { 482.0f, 206.0f, 124.0f, 174.0f }; }
-    inline juce::Rectangle<float> vcaSection()    { return { 612.0f, 206.0f, 288.0f, 174.0f }; }
-    inline juce::Rectangle<float> scopeSection()  { return { 906.0f, 206.0f, 358.0f, 348.0f }; }
+    // Section boxes (clean non-overlapping alignment across top and bottom rows).
+    inline juce::Rectangle<float> osc1Section()   { return { 16.0f, 206.0f, 384.0f, 174.0f }; }
+    inline juce::Rectangle<float> egSection()     { return { 406.0f, 206.0f, 82.0f, 174.0f }; }
+    inline juce::Rectangle<float> noiseSection()  { return { 494.0f, 206.0f, 134.0f, 174.0f }; }
+    inline juce::Rectangle<float> vcaSection()    { return { 634.0f, 206.0f, 266.0f, 174.0f }; }
+    inline juce::Rectangle<float> scopeSection()  { return { 906.0f, 206.0f, 358.0f, 354.0f }; }
     inline juce::Rectangle<float> osc2Section()   { return { 16.0f, 388.0f, 454.0f, 172.0f }; }
     inline juce::Rectangle<float> filterSection() { return { 476.0f, 388.0f, 424.0f, 172.0f }; }
     inline juce::Rectangle<float> seqSection()    { return { 16.0f, 568.0f, 1248.0f, 182.0f }; }
@@ -48,7 +49,7 @@ namespace ReplicantEdgy::Layout
     /** Panel zoom, 50..300 %. Lives in the header so it scales with the panel. */
     inline juce::Rectangle<float> zoomSlider()        { return { 1138.0f, 20.0f, 130.0f, 30.0f }; }
 
-    // Sequential controls.
+    // Sequencer controls.
     inline juce::Rectangle<float> tempoKnob()     { return { 42.0f, 608.0f, 72.0f, 72.0f }; }
     inline juce::Rectangle<float> clockSwitch()   { return { 138.0f, 618.0f, 34.0f, 62.0f }; }
     inline juce::Rectangle<float> scaleKnob()     { return { 190.0f, 612.0f, 64.0f, 64.0f }; }
@@ -57,12 +58,12 @@ namespace ReplicantEdgy::Layout
     inline juce::Rectangle<float> playButton()    { return { 360.0f, 620.0f, 64.0f, 46.0f }; }
     inline juce::Rectangle<float> advanceButton() { return { 432.0f, 620.0f, 64.0f, 46.0f }; }
 
-    inline constexpr float stepStartX = 596.0f;
-    inline constexpr float stepStepX  = 84.0f;
-    inline constexpr float stepPitchY = 620.0f;
+    inline constexpr float stepStartX    = 596.0f;
+    inline constexpr float stepStepX     = 84.0f;
+    inline constexpr float stepPitchY    = 620.0f;
     inline constexpr float stepVelocityY = 700.0f;
-    inline constexpr float stepLedY   = 608.0f;
-    inline constexpr int   stepKnobSize = 48;
+    inline constexpr float stepLedY      = 608.0f;
+    inline constexpr int   stepKnobSize  = 48;
 
     inline juce::Rectangle<float> stepPitchKnob (int step)
     {
@@ -75,7 +76,7 @@ namespace ReplicantEdgy::Layout
     }
 
     //==============================================================================
-    /** Grid position of every patch point, matching the printed panel. */
+    /** Grid position of every patch point, matching the printed Behringer Edge panel. */
     inline juce::Point<float> jackPosition (Jack jack)
     {
         static const Jack topRow[12] =
@@ -111,7 +112,8 @@ namespace ReplicantEdgy::Layout
         return { position.x, isTop ? jackLabelTopY : jackLabelBottomY };
     }
 
-    inline juce::Point<float> phonesJackPosition() { return { 1180.0f, jackBottomY }; }
+    /** Hardware 10th output jack (PHONES / MAIN OUT) cleanly aligned inside bay. */
+    inline juce::Point<float> phonesJackPosition() { return { 1196.0f, jackBottomY }; }
 
     /** Nearest patch point to a screen point, or NumJacks when none is close. */
     inline Jack jackAt (juce::Point<float> point, float maxDistance = 24.0f)

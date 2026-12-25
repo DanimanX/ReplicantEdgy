@@ -333,32 +333,34 @@ namespace ReplicantEdgy
 
         make ("Chrome Rain", "Perc",
               { { ParamID::osc1Shape, 1.0f }, { ParamID::osc1Freq, 0.42f },
-                { ParamID::osc1Env, 0.35f }, { ParamID::osc2Level, 0.55f },
-                { ParamID::noiseLevel, 0.25f }, { ParamID::noiseVcfMod, 0.35f },
+                { ParamID::osc1Env, 0.35f }, { ParamID::osc2Level, 0.65f },
+                { ParamID::osc2Shape, 1.0f }, { ParamID::fmAmount, 0.28f },
+                { ParamID::noiseLevel, 0.32f }, { ParamID::noiseVcfMod, 0.35f },
                 { ParamID::cutoff, 780.0f }, { ParamID::resonance, 0.68f },
-                { ParamID::egDecay, 0.14f }, { ParamID::vcfDecay, 0.16f },
+                { ParamID::egDecay, 0.12f }, { ParamID::vcfDecay, 0.16f },
                 { ParamID::vcaDecay, 0.18f }, { ParamID::tempo, 134.0f } },
               {}, pitches ({ 0.0f, 0.4f, 0.0f, 0.4f, 0.2f, 0.0f, 0.4f, 0.2f }),
               velocities ({ 0.9f, 0.6f, 0.85f, 0.55f, 0.8f, 0.6f, 0.75f, 0.55f }));
 
         make ("Razor Wire", "Perc",
-              { { ParamID::osc1Freq, 0.52f }, { ParamID::osc1Env, 0.8f },
-                { ParamID::osc2Level, 0.5f }, { ParamID::hardSync, 1.0f },
-                { ParamID::osc2Freq, 0.63f }, { ParamID::cutoff, 1400.0f },
-                { ParamID::resonance, 0.82f }, { ParamID::vcfEnv, 0.5f },
-                { ParamID::egDecay, 0.11f }, { ParamID::vcfDecay, 0.12f },
-                { ParamID::vcaDecay, 0.14f }, { ParamID::tempo, 140.0f } },
+              { { ParamID::osc1Freq, 0.48f }, { ParamID::osc1Env, 0.65f },
+                { ParamID::osc2Level, 0.75f }, { ParamID::osc2Shape, 1.0f },
+                { ParamID::hardSync, 1.0f }, { ParamID::fmAmount, 0.32f },
+                { ParamID::osc2Freq, 0.66f }, { ParamID::cutoff, 1400.0f },
+                { ParamID::resonance, 0.82f }, { ParamID::vcfEnv, 0.55f },
+                { ParamID::egDecay, 0.09f }, { ParamID::vcfDecay, 0.12f },
+                { ParamID::vcaDecay, 0.15f }, { ParamID::tempo, 140.0f } },
               {}, pitches ({ 0.0f, 0.0f, 0.5f, 0.0f, 0.3f, 0.0f, 0.6f, 0.0f }),
               velocities ({ 0.95f, 0.5f, 0.85f, 0.45f, 0.9f, 0.5f, 0.8f, 0.45f }));
 
         make ("Voltage Drop", "Perc",
-              { { ParamID::osc1Freq, 0.30f }, { ParamID::osc1Env, -0.75f },
-                { ParamID::osc2Level, 0.25f }, { ParamID::egDecay, 0.26f },
-                { ParamID::cutoff, 430.0f }, { ParamID::resonance, 0.45f },
-                { ParamID::vcfEnv, 0.4f }, { ParamID::vcfDecay, 0.3f },
-                { ParamID::vcaDecay, 0.3f }, { ParamID::tempo, 124.0f } },
+              { { ParamID::osc1Freq, 0.30f }, { ParamID::osc1Env, 0.82f },
+                { ParamID::osc2Level, 0.25f }, { ParamID::egDecay, 0.065f },
+                { ParamID::cutoff, 380.0f }, { ParamID::resonance, 0.52f },
+                { ParamID::vcfEnv, 0.55f }, { ParamID::vcfDecay, 0.24f },
+                { ParamID::vcaDecay, 0.28f }, { ParamID::tempo, 128.0f } },
               {}, pitches ({ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }),
-              velocities ({ 0.95f, 0.6f, 0.85f, 0.55f, 0.9f, 0.6f, 0.8f, 0.55f }));
+              velocities ({ 1.0f, 0.35f, 0.85f, 0.25f, 0.95f, 0.4f, 0.8f, 0.3f }));
 
         make ("Toxic Bloom", "Perc",
               { { ParamID::osc1Freq, 0.47f }, { ParamID::osc1Env, 0.3f },
@@ -369,6 +371,45 @@ namespace ReplicantEdgy
                 { ParamID::noiseLevel, 0.12f }, { ParamID::tempo, 118.0f } },
               {}, pitches ({ 0.0f, 0.15f, 0.3f, 0.15f, 0.0f, -0.15f, 0.2f, 0.0f }),
               velocities ({ 0.9f, 0.55f, 0.75f, 0.5f, 0.85f, 0.55f, 0.7f, 0.5f }));
+
+        // 1:1 Behringer Edge hardware signature percussion patches
+        make ("Edge 909 Kick", "Perc",
+              { { ParamID::osc1Shape, 0.0f }, { ParamID::osc1Freq, 0.31f },
+                { ParamID::osc1Env, 0.88f }, { ParamID::osc1Level, 1.0f },
+                { ParamID::osc2Level, 0.18f }, { ParamID::osc2Freq, 0.31f },
+                { ParamID::egDecay, 0.045f }, { ParamID::cutoff, 260.0f },
+                { ParamID::resonance, 0.42f }, { ParamID::vcfEnv, 0.48f },
+                { ParamID::vcfDecay, 0.11f }, { ParamID::vcaMode, 0.0f },
+                { ParamID::vcaDecay, 0.28f }, { ParamID::seqPitchTarget, 0.0f },
+                { ParamID::tempo, 134.0f } },
+              {}, pitches ({ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }),
+              velocities ({ 1.0f, 0.0f, 0.45f, 0.0f, 1.0f, 0.0f, 0.6f, 0.3f }));
+
+        make ("Metallic FM Snare", "Perc",
+              { { ParamID::osc1Shape, 0.0f }, { ParamID::osc1Freq, 0.52f },
+                { ParamID::osc1Env, 0.42f }, { ParamID::osc1Level, 0.35f },
+                { ParamID::osc2Shape, 1.0f }, { ParamID::osc2Freq, 0.64f },
+                { ParamID::osc2Level, 0.80f }, { ParamID::fmAmount, 0.78f },
+                { ParamID::hardSync, 1.0f }, { ParamID::egDecay, 0.08f },
+                { ParamID::noiseColour, 0.0f }, { ParamID::noiseLevel, 0.72f },
+                { ParamID::noiseVcfMod, 0.40f }, { ParamID::cutoff, 1450.0f },
+                { ParamID::resonance, 0.58f }, { ParamID::vcfEnv, 0.45f },
+                { ParamID::vcfDecay, 0.14f }, { ParamID::vcaMode, 0.0f },
+                { ParamID::vcaDecay, 0.19f }, { ParamID::tempo, 136.0f } },
+              {}, pitches ({ 0.0f, 0.2f, -0.15f, 0.4f, 0.0f, 0.35f, -0.2f, 0.5f }),
+              velocities ({ 0.95f, 0.35f, 0.9f, 0.25f, 1.0f, 0.4f, 0.85f, 0.5f }));
+
+        make ("Pinged Ladder HP", "Perc",
+              { { ParamID::osc1Level, 0.12f }, { ParamID::osc2Level, 0.0f },
+                { ParamID::noiseLevel, 0.22f }, { ParamID::noiseColour, 1.0f },
+                { ParamID::vcfMode, 1.0f }, { ParamID::cutoff, 480.0f },
+                { ParamID::resonance, 0.92f }, { ParamID::vcfEnv, 0.62f },
+                { ParamID::vcfDecay, 0.18f }, { ParamID::noiseVcfMod, 0.58f },
+                { ParamID::vcaMode, 0.0f }, { ParamID::vcaDecay, 0.24f },
+                { ParamID::tempo, 138.0f } },
+              { cable (Jack::VelocityOut, Jack::VcfMod, 1) },
+              pitches ({ 0.0f, 0.0f, 0.3f, 0.0f, 0.5f, 0.0f, -0.2f, 0.4f }),
+              velocities ({ 1.0f, 0.4f, 0.85f, 0.3f, 0.95f, 0.45f, 0.75f, 0.55f }));
 
         // --- BASS -------------------------------------------------------------
         make ("Acid Protocol", "Bass",
@@ -520,17 +561,19 @@ namespace ReplicantEdgy
         // --- FX ---------------------------------------------------------------
         make ("Cross Patch", "FX",
               { { ParamID::osc1Freq, 0.45f }, { ParamID::osc2Freq, 0.62f },
-                { ParamID::fmAmount, 0.35f }, { ParamID::cutoff, 1200.0f },
+                { ParamID::osc2Shape, 1.0f }, { ParamID::fmAmount, 0.45f },
+                { ParamID::noiseLevel, 0.55f }, { ParamID::cutoff, 1200.0f },
                 { ParamID::resonance, 0.7f }, { ParamID::tempo, 128.0f } },
               { cable (Jack::Osc2, Jack::FmAmount, 0), cable (Jack::Osc1, Jack::ExtAudio, 1) },
               pitches ({ 0.0f, 0.3f, 0.0f, 0.5f, 0.0f, 0.3f, 0.0f, 0.5f }),
               velocities ({ 0.9f, 0.6f, 0.8f, 0.55f, 0.9f, 0.6f, 0.8f, 0.55f }));
 
         make ("Velocity Filter", "FX",
-              { { ParamID::osc1Freq, 0.4f }, { ParamID::cutoff, 500.0f },
-                { ParamID::resonance, 0.75f }, { ParamID::vcfEnv, 0.0f },
-                { ParamID::vcfDecay, 0.3f }, { ParamID::egDecay, 0.25f },
-                { ParamID::vcaDecay, 0.3f }, { ParamID::tempo, 130.0f } },
+              { { ParamID::osc1Freq, 0.4f }, { ParamID::cutoff, 420.0f },
+                { ParamID::resonance, 0.78f }, { ParamID::vcfEnv, 0.15f },
+                { ParamID::noiseVcfMod, 0.75f }, { ParamID::vcfDecay, 0.3f },
+                { ParamID::egDecay, 0.25f }, { ParamID::vcaDecay, 0.3f },
+                { ParamID::tempo, 130.0f } },
               { cable (Jack::VelocityOut, Jack::VcfMod, 3) },
               pitches ({ 0.0f, 0.0f, 0.3f, 0.0f, -0.2f, 0.0f, 0.4f, 0.0f }),
               velocities ({ 0.35f, 0.95f, 0.5f, 0.85f, 0.4f, 0.9f, 0.55f, 0.8f }));
@@ -548,9 +591,9 @@ namespace ReplicantEdgy
         make ("Feedback Grid", "FX",
               { { ParamID::osc1Freq, 0.38f }, { ParamID::cutoff, 600.0f },
                 { ParamID::resonance, 0.85f }, { ParamID::vcfEnv, 0.3f },
-                { ParamID::vcfDecay, 0.4f }, { ParamID::egDecay, 0.3f },
-                { ParamID::vcaDecay, 0.45f }, { ParamID::volume, -8.0f },
-                { ParamID::tempo, 126.0f } },
+                { ParamID::noiseLevel, 0.62f }, { ParamID::vcfDecay, 0.4f },
+                { ParamID::egDecay, 0.3f }, { ParamID::vcaDecay, 0.45f },
+                { ParamID::volume, -8.0f }, { ParamID::tempo, 126.0f } },
               { cable (Jack::Vca, Jack::ExtAudio, 7) },
               pitches ({ 0.0f, 0.0f, 0.2f, 0.0f, 0.0f, 0.0f, 0.2f, 0.0f }),
               velocities ({ 0.85f, 0.6f, 0.75f, 0.55f, 0.85f, 0.6f, 0.75f, 0.55f }));
@@ -565,10 +608,11 @@ namespace ReplicantEdgy
 
         make ("Patch Lab", "FX",
               { { ParamID::osc1Freq, 0.40f }, { ParamID::osc2Freq, 0.58f },
-                { ParamID::fmAmount, 0.25f }, { ParamID::cutoff, 900.0f },
-                { ParamID::resonance, 0.62f }, { ParamID::vcfEnv, 0.35f },
+                { ParamID::osc2Shape, 1.0f }, { ParamID::fmAmount, 0.32f },
+                { ParamID::cutoff, 840.0f }, { ParamID::resonance, 0.65f },
+                { ParamID::vcfEnv, 0.35f }, { ParamID::noiseVcfMod, 0.55f },
                 { ParamID::vcfDecay, 0.5f }, { ParamID::egDecay, 0.3f },
-                { ParamID::vcaDecay, 0.5f }, { ParamID::noiseLevel, 0.15f },
+                { ParamID::vcaDecay, 0.5f }, { ParamID::noiseLevel, 0.45f },
                 { ParamID::tempo, 128.0f } },
               { cable (Jack::Osc2, Jack::FmAmount, 0),
                 cable (Jack::VcfEg, Jack::Osc1Cv, 1),
@@ -586,5 +630,18 @@ namespace ReplicantEdgy
               { cable (Jack::TriggerOut, Jack::TempoIn, 3) },
               pitches ({ 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f }),
               velocities ({ 0.9f, 0.6f, 0.8f, 0.55f, 0.9f, 0.6f, 0.8f, 0.55f }));
+
+        make ("Audio-Rate Wavetable", "FX",
+              { { ParamID::osc1Shape, 0.0f }, { ParamID::osc1Freq, 0.26f },
+                { ParamID::osc2Shape, 1.0f }, { ParamID::osc2Freq, 0.38f },
+                { ParamID::osc2Level, 0.70f }, { ParamID::fmAmount, 0.22f },
+                { ParamID::cutoff, 980.0f }, { ParamID::resonance, 0.76f },
+                { ParamID::vcfEnv, 0.45f }, { ParamID::vcfDecay, 0.08f },
+                { ParamID::egDecay, 0.05f }, { ParamID::vcaMode, 1.0f },
+                { ParamID::vcaDecay, 0.45f }, { ParamID::seqPitchMod, 0.90f },
+                { ParamID::scale, 0.0f }, { ParamID::tempo, 1800.0f } },
+              { cable (Jack::Pitch, Jack::VcfMod, 5) },
+              pitches ({ -0.6f, 0.4f, -0.2f, 0.8f, -0.4f, 0.6f, 0.1f, -0.7f }),
+              velocities ({ 0.9f, 0.7f, 0.85f, 0.95f, 0.6f, 0.9f, 0.75f, 0.85f }));
     }
 }

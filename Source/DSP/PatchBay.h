@@ -10,11 +10,11 @@
 namespace ReplicantEdgy
 {
     //==============================================================================
-    /** The 24 patch points printed across the top of the Edge.
+    /** The 24 patch points printed across the top of the Behringer Edge
+        (15 inputs + 9 patchable outputs, plus the PHONES/MAIN jack = 15x10).
 
-        White labels are inputs, black labels are outputs. Keeping the direction
-        in the model (instead of the UI) is what makes a cable drag fail
-        gracefully: output -> input only, never input -> input.
+        White labels are inputs, cyan/black labels are outputs. Keeping the
+        direction in the model makes invalid cable drags fail gracefully.
     */
     enum class Jack : int
     {
@@ -35,7 +35,7 @@ namespace ReplicantEdgy
         VcaCv,
         VcaDecay,
 
-        // --- outputs (black silkscreen) --------------------------------------
+        // --- outputs (black/cyan silkscreen) ---------------------------------
         Osc1,
         Osc2,
         OscEg,
@@ -114,19 +114,24 @@ namespace ReplicantEdgy
     };
 
     //==============================================================================
-    /** Cable storage + routing matrix.
+    /** Cable storage + semi-modular normalled routing matrix.
 
         Message thread: add/remove/serialise.
-        Audio thread: resolve() is lock free (it only reads a plain array), and
-        the engine always feeds it the *previous* sample's outputs, so a feedback
-        patch is a one-sample delay instead of an algebraic loop.
+        Audio thread: resolve() is lock free (reads a plain Snapshot array),
+        and `patchedInputsMask` tells the engine in O(1) which switching jacks
+        have a cable inserted (breaking internal normalling on EXT AUDIO and
+        VCF MOD exactly like the Behringer Edge hardware).
     */
     class PatchBay
     {
     public:
         PatchBay() = default;
 
-        void clear() noexcept { cables.clear(); }
+        void clear() noexcept
+        {
+            const juce::SpinLock::ScopedLockType scoped (lock);
+            cables.clear();
+        }
 
         /** Connects an output to an input. Returns false for an invalid pair,
             a duplicate or a full board. */
@@ -141,7 +146,12 @@ namespace ReplicantEdgy
         /** Copies the first cable feeding `jack`, for the UI. */
         bool cableInto (Jack jack, Cable& result) const noexcept;
 
-        int getNumCables() const noexcept { return (int) cables.size(); }
+        int getNumCables() const noexcept
+        {
+            const juce::SpinLock::ScopedLockType scoped (lock);
+            return (int) cables.size();
+        }
+
         const Cable& getCable (int index) const noexcept { return cables[(size_t) index]; }
         const std::vector<Cable>& getCables() const noexcept { return cables; }
 
@@ -153,6 +163,14 @@ namespace ReplicantEdgy
         {
             std::array<Cable, maxCables> cables {};
             int count = 0;
+            juce::uint32 patchedInputsMask = 0;
+
+            bool isInputPatched (Jack destination) const noexcept
+            {
+                const int idx = (int) destination;
+                return idx >= 0 && idx < 32
+                       && ((patchedInputsMask & (1u << (unsigned) idx)) != 0u);
+            }
         };
 
         Snapshot snapshot() const;

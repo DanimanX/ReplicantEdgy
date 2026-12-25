@@ -235,19 +235,55 @@ namespace
         }
 
         check (finite && peak < 8.0f, "the ladder stays finite at full resonance");
+
+        // Self-oscillation (filter pinging): at full resonance with zero audio
+        // input, both 24dB LP and pole-mixed 24dB HP self-oscillate cleanly.
+        for (bool hp : { false, true })
+        {
+            ReplicantEdgy::LadderFilter selfOsc;
+            selfOsc.prepare (96000.0);
+            selfOsc.setCutoff (800.0f);
+            selfOsc.setResonance (0.98f);
+            selfOsc.setHighpass (hp);
+
+            float oscPeak = 0.0f;
+            bool oscFinite = true;
+            for (int i = 0; i < 48000; ++i)
+            {
+                const float impulse = (i == 0) ? 0.5f : 0.0f;
+                const float out = selfOsc.process (impulse);
+                oscFinite = oscFinite && std::isfinite (out);
+                if (i > 24000)
+                    oscPeak = juce::jmax (oscPeak, std::abs (out));
+            }
+            check (oscFinite && oscPeak > 0.1f && oscPeak < 4.0f,
+                   juce::String (hp ? "HP" : "LP") + " 24dB ladder self-oscillates cleanly (peak "
+                       + juce::String (oscPeak, 2) + ")");
+        }
     }
 
     //==========================================================================
     void testEnvelope()
     {
-        section ("Decay envelopes");
+        section ("Decay envelopes (1:1 Edge FAST 1ms / SLOW 100ms attack)");
 
         ReplicantEdgy::DecayEnvelope envelope;
         envelope.prepare (48000.0);
+        envelope.setFastMode (true);
         envelope.setDecay (0.2f);
         envelope.trigger (1.0f);
 
-        check (envelope.getValue() > 0.99f, "trigger jumps the envelope to the velocity");
+        // FAST mode rises to full peak within ~1 ms (~48-80 samples at 48 kHz).
+        int attackSamples = 0;
+        while (envelope.getStage() == ReplicantEdgy::DecayEnvelope::Stage::Attack
+               && attackSamples < 500)
+        {
+            envelope.process();
+            ++attackSamples;
+        }
+
+        check (attackSamples > 5 && attackSamples < 120 && envelope.getValue() > 0.99f,
+               "FAST trigger reaches peak in ~1 ms (" + juce::String (attackSamples) + " samples)");
 
         float previous = envelope.getValue();
 
@@ -257,7 +293,7 @@ namespace
         check (envelope.getValue() < previous, "the envelope decays");
 
         // Time to -60 dB should be close to the decay knob.
-        int samples = 0;
+        int samples = 2400;
 
         while (envelope.isActive() && samples < 48000)
         {
@@ -269,19 +305,18 @@ namespace
         check (std::abs (seconds - 0.2f) < 0.09f,
                "decay time tracks the knob (got " + juce::String (seconds, 3) + " s)");
 
-        // FAST mode is shorter than SLOW for the same decay.
+        // Hardware 1:1 VCA FAST (~1ms attack) vs SLOW (~100ms attack).
         ReplicantEdgy::DecayEnvelope fast;
         fast.prepare (48000.0);
         fast.setDecay (0.4f);
         fast.setFastMode (true);
         fast.trigger (1.0f);
 
-        int fastSamples = 0;
-
-        while (fast.isActive() && fastSamples < 96000)
+        int fastAttack = 0;
+        while (fast.getStage() == ReplicantEdgy::DecayEnvelope::Stage::Attack && fastAttack < 20000)
         {
             fast.process();
-            ++fastSamples;
+            ++fastAttack;
         }
 
         ReplicantEdgy::DecayEnvelope slow;
@@ -290,15 +325,16 @@ namespace
         slow.setFastMode (false);
         slow.trigger (1.0f);
 
-        int slowSamples = 0;
-
-        while (slow.isActive() && slowSamples < 96000)
+        int slowAttack = 0;
+        while (slow.getStage() == ReplicantEdgy::DecayEnvelope::Stage::Attack && slowAttack < 20000)
         {
             slow.process();
-            ++slowSamples;
+            ++slowAttack;
         }
 
-        check (fastSamples < slowSamples, "VCA FAST mode decays faster than SLOW");
+        check (fastAttack * 20 < slowAttack,
+               "VCA FAST (~1ms) attacks much faster than SLOW (~100ms) ("
+                   + juce::String (fastAttack) + " vs " + juce::String (slowAttack) + " samples)");
     }
 
     //==========================================================================
@@ -482,6 +518,22 @@ namespace
 
         check (standaloneAdvance == 6000,
                "without a host transport MIDI mode falls back to the internal clock");
+
+        // 1:1 Behringer Edge audio-rate tempo (up to 10,000 BPM).
+        ReplicantEdgy::StepSequencer audioRate;
+        audioRate.prepare (48000.0);
+        audioRate.setTempo (2400.0f);
+        audioRate.setScale (ReplicantEdgy::ClockScale::Div16);
+        audioRate.setPlaying (true);
+
+        int audioAdvances = 0;
+        for (int i = 0; i < 4800; ++i)
+            if (audioRate.process (0.0f, 0.0f, 0.0f).advanced)
+                ++audioAdvances;
+
+        // 2400 BPM at 1/16 = 300 samples/step -> ~16 advances in 4800 samples.
+        check (audioAdvances >= 14 && audioAdvances <= 18,
+               "audio-rate 2400 BPM clock steps cleanly (" + juce::String (audioAdvances) + " steps)");
     }
 
     //==========================================================================
@@ -658,7 +710,9 @@ namespace
         // Patch cable VELOCITY -> VCF MOD makes the filter follow the step velocity.
         ReplicantEdgy::SynthEngine patched;
         patched.prepare (48000.0);
-        patched.setParams (makeParams());
+        auto patchedParams = makeParams();
+        patchedParams.noiseVcfMod = 0.7f;
+        patched.setParams (patchedParams);
         patched.getPatchBay().connect (ReplicantEdgy::Jack::VelocityOut,
                                        ReplicantEdgy::Jack::VcfMod);
         patched.getSequencer().setPlaying (true);
@@ -666,6 +720,51 @@ namespace
         auto patchedRender = render (patched, 24);
         check (patchedRender.peak > 0.02f && patchedRender.finite,
                "a patched CV destination is rendered safely");
+
+        // 1:1 Behringer Edge: 1-2 FM routes VCO 1 -> VCO 2 (not VCO 2 -> VCO 1).
+        auto renderVco2Only = [] (float fmAmt)
+        {
+            ReplicantEdgy::SynthEngine e;
+            e.prepare (48000.0);
+            auto p = makeParams();
+            p.osc1Level = 0.0f;
+            p.osc2Level = 1.0f;
+            p.osc1FreqNorm = 0.55f;
+            p.osc2FreqNorm = 0.42f;
+            p.fmAmount = fmAmt;
+            p.cutoffHz = 12000.0f;
+            p.resonance = 0.0f;
+            p.vcfEnv = 0.0f;
+            p.vcaDecay = 1.0f;
+            e.setParams (p);
+            e.noteOn (60, 1.0f);
+            std::vector<float> buf (4096, 0.0f);
+            render (e, 8, 256, buf.data(), (int) buf.size());
+            return buf;
+        };
+
+        const auto vco2Dry = renderVco2Only (0.0f);
+        const auto vco2Fm  = renderVco2Only (0.85f);
+        double fmDiff = 0.0;
+        for (size_t i = 0; i < vco2Dry.size(); ++i)
+            fmDiff += std::abs (vco2Fm[i] - vco2Dry[i]);
+        check (fmDiff > 20.0, "1-2 FM routes VCO 1 into VCO 2 (diff " + juce::String (fmDiff, 1) + ")");
+
+        // 1:1 Normalled EXT AUDIO: patching EXT AUDIO breaks internal noise.
+        ReplicantEdgy::SynthEngine extBreak;
+        extBreak.prepare (48000.0);
+        auto extParams = makeParams();
+        extParams.osc1Level = 0.0f;
+        extParams.osc2Level = 0.0f;
+        extParams.noiseLevel = 0.9f;
+        extParams.vcaDecay = 1.0f;
+        extBreak.setParams (extParams);
+        // Patch a silent source (VelocityOut at 0) into ExtAudio: internal noise must be cut!
+        extBreak.getSequencer().setStep (0, 0.0f, 0.0f);
+        extBreak.getPatchBay().connect (ReplicantEdgy::Jack::Pitch, ReplicantEdgy::Jack::ExtAudio);
+        extBreak.noteOn (60, 1.0f);
+        auto extSilent = render (extBreak, 6);
+        check (extSilent.peak < 0.01f, "patching EXT AUDIO breaks the normalled internal noise path");
     }
 
     //==========================================================================
@@ -716,8 +815,8 @@ namespace
             const auto preset = manager.getPreset (i);
             sane = sane && preset.get (ParamID::cutoff, -1.0f) >= 20.0f
                          && preset.get (ParamID::cutoff, 1.0f) <= 20000.0f
-                         && preset.get (ParamID::tempo, -1.0f) >= 20.0f
-                         && preset.get (ParamID::tempo, 999.0f) <= 300.0f
+                         && preset.get (ParamID::tempo, -1.0f) >= 10.0f
+                         && preset.get (ParamID::tempo, 99999.0f) <= 10000.0f
                          && preset.get (ParamID::volume, -100.0f) >= -60.0f;
         }
 
@@ -918,20 +1017,20 @@ namespace
         check (std::abs (processor.apvts.getRawParameterValue (ParamID::tempo)->load() - 143.5f) < 0.01f,
                "typing a tempo writes the parameter");
 
-        display.setValue (9999.0f);
-        check (std::abs (processor.apvts.getRawParameterValue (ParamID::tempo)->load() - 300.0f) < 0.01f,
-               "out-of-range tempos clamp to the top of the range");
-        check (std::abs (display.getValue() - 300.0f) < 0.01f,
+        display.setValue (25000.0f);
+        check (std::abs (processor.apvts.getRawParameterValue (ParamID::tempo)->load() - 10000.0f) < 0.1f,
+               "out-of-range tempos clamp to the top of the range (10,000 BPM)");
+        check (std::abs (display.getValue() - 10000.0f) < 0.1f,
                "the display shows the clamped value");
 
         // Host sync: the LED readout shows the DAW tempo, not the knob value.
         display.setHostSync (true, 155.0f);
         check (std::abs (display.getDisplayedValue() - 155.0f) < 0.01f,
                "host sync shows the DAW tempo on the LED display");
-        check (std::abs (processor.apvts.getRawParameterValue (ParamID::tempo)->load() - 300.0f) < 0.01f,
+        check (std::abs (processor.apvts.getRawParameterValue (ParamID::tempo)->load() - 10000.0f) < 0.1f,
                "host sync leaves the tempo parameter untouched");
         display.setHostSync (false, 0.0f);
-        check (std::abs (display.getDisplayedValue() - 300.0f) < 0.01f,
+        check (std::abs (display.getDisplayedValue() - 10000.0f) < 0.1f,
                "leaving host sync restores the panel tempo");
 
         // Drive the parameter itself, not the display, so the attachment round

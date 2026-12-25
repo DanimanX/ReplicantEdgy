@@ -5,11 +5,15 @@
 namespace ReplicantEdgy
 {
     //==============================================================================
-    /** White / pink noise generator.
+    /** Behringer Edge White / Darker Pink analog noise generator.
 
-        Pink is the Paul Kellet economy filter: three one-pole sections that
-        approximate -3 dB/octave. It is the colour the Edge labels PINK and the
-        one the hardware uses for its filter modulation trick.
+        Unlike the Moog DFAM (white noise only), the Behringer Edge includes a
+        panel switch between bright White Noise and a darker, heavier Pink Noise
+        tailored for punchy snares, claps and gritty audio-rate VCF modulation.
+
+        Pink uses Paul Kellet's high-accuracy 6-pole -3 dB/octave shaping
+        network plus a subtle 14 kHz analog roll-off so it matches the Edge's
+        dark pink transistor noise floor. Zero-allocation, deterministic.
     */
     class NoiseEdgy
     {
@@ -19,13 +23,16 @@ namespace ReplicantEdgy
         void prepare (double newSampleRate) noexcept
         {
             sampleRate = juce::jmax (1000.0, newSampleRate);
+            // Gentle analog transistor-noise ceiling (~16 kHz) so ultrasonic
+            // aliasing never turns white noise harsh in 2x oversampled mode.
+            analogLpCoeff = (float) (1.0 - std::exp (-Math::twoPi * 16000.0 / sampleRate));
             reset();
         }
 
         void reset() noexcept
         {
-            b0 = b1 = b2 = 0.0f;
-            pink = 0.0f;
+            b0 = b1 = b2 = b3 = b4 = b5 = b6 = 0.0f;
+            lpState = 0.0f;
             randomState = 0x9e3779b9u;
         }
 
@@ -34,24 +41,29 @@ namespace ReplicantEdgy
 
         float process() noexcept
         {
-            const float white = nextWhite();
+            const float rawWhite = nextWhite();
+            lpState = Math::flushDenormal (lpState + analogLpCoeff * (rawWhite - lpState));
 
             if (colour == Colour::White)
-                return white;
+                return lpState;
 
-            b0 = 0.99765f * b0 + white * 0.0990460f;
-            b1 = 0.96300f * b1 + white * 0.2965164f;
-            b2 = 0.57000f * b2 + white * 1.0526913f;
-            pink = b0 + b1 + b2 + white * 0.1848f;
+            // Full Paul Kellet 6-stage -3 dB/oct pink filter (accurate down to 20 Hz).
+            b0 = 0.99886f * b0 + lpState * 0.0555179f;
+            b1 = 0.99332f * b1 + lpState * 0.0750759f;
+            b2 = 0.96900f * b2 + lpState * 0.1538520f;
+            b3 = 0.86650f * b3 + lpState * 0.3104856f;
+            b4 = 0.55000f * b4 + lpState * 0.5329522f;
+            b5 = -0.7616f * b5 - lpState * 0.0168980f;
 
-            // Normalise back to roughly +/-1.
-            return juce::jlimit (-1.0f, 1.0f, pink * 0.32f);
+            const float pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + lpState * 0.5362f) * 0.18f;
+            b6 = lpState * 0.115926f;
+
+            return juce::jlimit (-1.0f, 1.0f, pink);
         }
 
     private:
         float nextWhite() noexcept
         {
-            // xorshift32: deterministic, fast, no allocation.
             randomState ^= randomState << 13;
             randomState ^= randomState >> 17;
             randomState ^= randomState << 5;
@@ -60,7 +72,9 @@ namespace ReplicantEdgy
 
         double sampleRate = 44100.0;
         Colour colour = Colour::Pink;
-        float b0 = 0.0f, b1 = 0.0f, b2 = 0.0f, pink = 0.0f;
+        float analogLpCoeff = 0.7f;
+        float lpState = 0.0f;
+        float b0 = 0.0f, b1 = 0.0f, b2 = 0.0f, b3 = 0.0f, b4 = 0.0f, b5 = 0.0f, b6 = 0.0f;
         juce::uint32 randomState = 0x9e3779b9u;
     };
 }

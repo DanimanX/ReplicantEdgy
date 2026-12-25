@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <PRESET name="Chrome Rain" category="Perc">
-  <PARAMETERS clock_source="1.0" cutoff="780.0" eg_decay="0.1400000005960464"
-              fm_amt="0.0" hard_sync="0.0" noise_colour="0.0" noise_level="0.25"
-              noise_vcf_mod="0.3499999940395355" osc1_env="0.3499999940395355"
-              osc1_freq="0.4199999868869781" osc1_level="0.8500000238418579"
-              osc1_shape="1.0" osc2_env="0.0" osc2_freq="0.5" osc2_level="0.550000011920929"
-              osc2_shape="0.0" resonance="0.6800000071525574" scale="1.0" seq_pitch_mod="0.550000011920929"
+  <PARAMETERS clock_source="1.0" cutoff="780.0" eg_decay="0.119999997317791"
+              fm_amt="0.2800000011920929" hard_sync="0.0" noise_colour="0.0"
+              noise_level="0.3199999928474426" noise_vcf_mod="0.3499999940395355"
+              osc1_env="0.3499999940395355" osc1_freq="0.4199999868869781"
+              osc1_level="0.8500000238418579" osc1_shape="1.0" osc2_env="0.0"
+              osc2_freq="0.5" osc2_level="0.6499999761581421" osc2_shape="1.0"
+              resonance="0.6800000071525574" scale="1.0" seq_pitch_mod="0.550000011920929"
               seq_pitch_target="2.0" step1_pitch="0.0" step1_vel="0.8999999761581421"
               step2_pitch="0.4000000059604645" step2_vel="0.6000000238418579"
               step3_pitch="0.0" step3_vel="0.8500000238418579" step4_pitch="0.4000000059604645"

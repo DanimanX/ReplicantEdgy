@@ -8,10 +8,12 @@ presets/
 ├── Bass/    Acid Protocol, Sub Level, Chrome Sub, Dark Current
 ├── Drone/   Reactor Hum, Obsidian Drone, Voltage Field
 ├── FX/      Cross Patch, Velocity Filter, Envelope Sweep,
-│            Feedback Grid, Clock Divide, Patch Lab, Rate Chaos
+│            Feedback Grid, Clock Divide, Patch Lab, Rate Chaos,
+│            Audio-Rate Wavetable
 ├── Lead/    Neon Lead, Ghost Wire, Laser Grid, Chrome Solo
 ├── Noise/   Static Rain, Pink Corridor, White Noise Hit
-└── Perc/    Neon Pulse, Chrome Rain, Razor Wire, Voltage Drop, Toxic Bloom
+└── Perc/    Neon Pulse, Chrome Rain, Razor Wire, Voltage Drop, Toxic Bloom,
+             Edge 909 Kick, Metallic FM Snare, Pinged Ladder HP
 ```
 
 Each `.edgy` file is human-readable XML containing:
